@@ -215,6 +215,7 @@ describe('the backend of the app', () => {
     await backend.deleteAccount('u1');
     expect(firebase.calls).toEqual([
       ['reauth', { id: 'cred' }],
+      ['delete', 'progress2/u1'],
       ['delete', 'progress/u1'],
       ['delete', 'profiles/u1'],
       ['delete', 'usernames/ada_99'],

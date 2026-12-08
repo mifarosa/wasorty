@@ -1,17 +1,15 @@
 import {
   createDailyPuzzle,
   createLevelPuzzle,
+  createPracticePuzzle,
   dailySettings,
-  levelCountOf,
   LEVEL_COUNT,
+  levelFeature,
   levelSettings,
-  GIANT_STAGE,
-  MASTER_STAGE,
   rulesFirstUsedAt,
+  SECTIONS,
+  sectionOfLevel,
   specialRules,
-  STAGE_LEVEL_COUNT,
-  STAGE_STARTS,
-  stageOfLevel,
   STAGES
 } from '../game/levels.js';
 import { boardOf, rulesOf } from '../game/customPuzzle.js';
@@ -46,6 +44,15 @@ import { texts } from './texts.js';
 
 /** After this many solutions in a row of one level without every star, the player may watch it. */
 export const WATCH_AFTER_SOLVES = 3;
+
+/** How hard each round of the plan reads in the level list, from 1 to 4 bars. */
+const ROUND_DIFFICULTY = Object.freeze({ start: 1, r1: 1, r2: 2, r3: 3, master: 4, big: 4 });
+
+/** The rule a feature of the plan is about (see levelFeature), or null for plain and mixed ones. */
+const featureRule = (feature) => STAGES.find((stage) => stage.id === feature)?.rule ?? null;
+
+/** The name of a section, as the level list and the titles show it. */
+const sectionName = (section) => texts.sectionName(section.id, section.feature);
 
 /** Hints every start of the daily puzzle comes with; they are apart from the saved hints. */
 export const DAILY_HINTS = 2;
@@ -92,6 +99,14 @@ export class GameController {
    * @type {{ puzzle: import('../game/customPuzzle.js').CustomPuzzle, fromEditor: boolean } | null}
    */
   #custom = null;
+  /**
+   * More of a section the player has solved, on the board: a new puzzle with the rules of one of
+   * its levels, dealt from `seed`. It counts for nothing, like a custom puzzle.
+   * @type {{ section: number, level: number, seed: number } | null}
+   */
+  #practice = null;
+  /** Picks practice puzzles: a number from 0 up to 1. */
+  #random;
   /** The calendar day of the daily puzzle being played. */
   #puzzleDay;
   /** When the puzzle on the board was put there, in ms: the daily puzzle's clock. */
@@ -152,6 +167,7 @@ export class GameController {
    * @param {Set<number>} [deps.previewLevels] locked levels that can be opened for a look; a
    *   solution of one counts for nothing (no stars, no progress)
    * @param {() => Date} [deps.now]
+   * @param {() => number} [deps.random] picks the puzzles of practice (Math.random)
    */
   constructor({
     scene,
@@ -169,7 +185,8 @@ export class GameController {
     progress,
     saveProgress,
     previewLevels = new Set(),
-    now = () => new Date()
+    now = () => new Date(),
+    random = Math.random
   }) {
     this.#scene = scene;
     this.#hud = hud;
@@ -187,6 +204,7 @@ export class GameController {
     this.#saveProgress = saveProgress;
     this.#previewLevels = previewLevels;
     this.#now = now;
+    this.#random = random;
   }
 
   /** Starts the puzzle for the current mode: today's daily puzzle or the current level. */
@@ -194,16 +212,20 @@ export class GameController {
     this.#puzzleDay = this.#now();
     this.#startedAt = this.#puzzleDay.getTime();
     this.#level =
-      this.#custom || this.#isDaily() ? null : (this.#previewLevel ?? this.#progress.current);
+      this.#custom || this.#practice || this.#isDaily()
+        ? null
+        : (this.#previewLevel ?? this.#progress.current);
     this.#watch = null;
     this.#extraTube = false;
     this.#dailyHints = DAILY_HINTS;
     if (this.#tries.level !== this.#level) this.#tries = { level: this.#level, count: 0 };
     const { tubes, board } = this.#custom
       ? boardOf(this.#custom.puzzle)
-      : this.#isDaily()
-        ? createDailyPuzzle(localDateKey(this.#puzzleDay))
-        : createLevelPuzzle(this.#level);
+      : this.#practice
+        ? createPracticePuzzle(this.#practice.level, this.#practice.seed)
+        : this.#isDaily()
+          ? createDailyPuzzle(localDateKey(this.#puzzleDay))
+          : createLevelPuzzle(this.#level);
     const settings = this.#settings();
     const { hiddenColors, undoLimit } = settings;
 
@@ -247,9 +269,11 @@ export class GameController {
     const session = this.#session;
     const puzzle = this.#custom
       ? { custom: this.#custom.puzzle }
-      : this.#isDaily()
-        ? { day: localDateKey(this.#puzzleDay) }
-        : { level: this.#level };
+      : this.#practice
+        ? { practice: { level: this.#practice.level, seed: this.#practice.seed } }
+        : this.#isDaily()
+          ? { day: localDateKey(this.#puzzleDay) }
+          : { level: this.#level };
     this.#fewestKnown = undefined;
     this.#fewest = this.#findFewestMoves(puzzle);
     this.#fewest.then((fewest) => {
@@ -501,6 +525,7 @@ export class GameController {
     this.#setProgress(progress);
     if (moveOn) {
       this.#custom = null;
+      this.#practice = null;
       this.#previewLevel = null;
       this.start();
       this.#hud.showToast(texts.cloudProgressLoaded(progress.solved));
@@ -514,6 +539,7 @@ export class GameController {
     if (this.#animating || level < 1) return;
 
     this.#custom = null;
+    this.#practice = null;
     if (level <= lastOpenLevel(this.#progress)) {
       this.#previewLevel = null;
       this.#updateProgress({ mode: 'level', current: level });
@@ -531,16 +557,43 @@ export class GameController {
     if (this.#animating) return;
 
     this.#custom = null;
+    this.#practice = null;
     this.#previewLevel = null;
     this.#updateProgress({ mode: 'daily' });
     this.start();
   }
 
   /**
+   * More of a section the player has solved: a new puzzle with the rules of one of its levels,
+   * picked at random. It counts for nothing (no stars kept, no progress) and can go on as long
+   * as the player likes. Sections not solved yet are ignored.
+   * @param {number} index the section, as SECTIONS numbers them
+   */
+  playPractice(index) {
+    const section = SECTIONS[index];
+    if (this.#animating || !section) return;
+    if (section.first + section.count - 1 > this.#progress.solved) return;
+
+    this.#custom = null;
+    this.#previewLevel = null;
+    this.#practice = {
+      section: index,
+      level: section.first + Math.floor(this.#random() * section.count),
+      seed: Math.floor(this.#random() * 2 ** 31)
+    };
+    this.start();
+  }
+
+  /**
    * Closes the win dialog: on to the next level, back to the levels after the daily or a
-   * shared puzzle, or back to the editor after testing a custom one.
+   * shared puzzle, back to the editor after testing a custom one, or on to one more of the
+   * section in practice.
    */
   continueAfterWin() {
+    if (this.#practice) {
+      this.playPractice(this.#practice.section);
+      return;
+    }
     const finished =
       this.#level === LEVEL_COUNT && !this.#custom && !this.#isDaily() && !this.#isPreview();
     this.#leaveWin();
@@ -713,8 +766,11 @@ export class GameController {
     const hints = this.#session.hints;
     const notes = [];
     if (this.#level !== null && !this.#isPreview()) {
-      const opened = this.#recordSolvedLevel(this.#level);
-      if (opened) notes.push(texts.stageOpened(opened));
+      const { opened, completed } = this.#recordSolvedLevel(this.#level);
+      if (completed) notes.push(texts.practiceUnlocked(sectionName(completed)));
+      if (opened) {
+        notes.push(texts.stageOpened(texts.roundName(opened.round), sectionName(opened)));
+      }
     }
 
     this.#feedback.win();
@@ -773,11 +829,13 @@ export class GameController {
       attempts,
       continueLabel: this.#custom?.fromEditor
         ? texts.backToEditor
-        : this.#level === null || this.#isPreview()
-          ? texts.backToLevels
-          : this.#level === LEVEL_COUNT
-            ? texts.finishGame
-            : texts.nextLevel,
+        : this.#practice
+          ? texts.practiceNext
+          : this.#level === null || this.#isPreview()
+            ? texts.backToLevels
+            : this.#level === LEVEL_COUNT
+              ? texts.finishGame
+              : texts.nextLevel,
       leaderboard: this.#isDaily() && this.#leaderboardOnline,
       watch: offerWatch,
       shareText
@@ -786,7 +844,9 @@ export class GameController {
 
   /**
    * Saves a solved level.
-   * @returns {string | null} the stage the solution opened, if any
+   * @returns {{ opened: import('../game/levels.js').Section | null,
+   *   completed: import('../game/levels.js').Section | null }} the section the solution opened,
+   *   and the one it completed (which now offers more of it), the first time only
    */
   #recordSolvedLevel(level) {
     const firstSolve = level > this.#progress.solved;
@@ -794,11 +854,14 @@ export class GameController {
       solved: Math.max(this.#progress.solved, level),
       current: Math.min(level + 1, LEVEL_COUNT)
     });
+    if (!firstSolve) return { opened: null, completed: null };
 
-    const next = level + 1;
-    const opensStage =
-      firstSolve && (STAGE_STARTS.includes(next) || next === STAGE_LEVEL_COUNT + 1);
-    return opensStage ? stageOfLevel(next).id : null;
+    const section = sectionOfLevel(level);
+    const next = level < LEVEL_COUNT ? sectionOfLevel(level + 1) : null;
+    return {
+      opened: next && next.first === level + 1 ? next : null,
+      completed: level === section.first + section.count - 1 ? section : null
+    };
   }
 
   /** Whether an undo is possible: within the level's limit, or with a spare undo. */
@@ -809,7 +872,7 @@ export class GameController {
    */
   #tubeOffer() {
     return (
-      this.#level !== null &&
+      (this.#level !== null || this.#practice !== null) &&
       !this.#custom &&
       !this.#watch &&
       !this.#extraTube &&
@@ -906,41 +969,33 @@ export class GameController {
     const today = this.#now();
     const dailySolved = this.#dailySolvedOn(today);
 
-    const chapters = STAGES.map((stage, index) => {
-      const count = levelCountOf(stage);
-      const levels = this.#levelTiles(STAGE_STARTS[index], count);
+    const chapters = SECTIONS.map((section) => {
+      const levels = this.#levelTiles(section.first, section.count);
+      const solved = countSolved(levels);
+      const name = sectionName(section);
+      const before = SECTIONS[section.index - 1];
       return {
-        id: stage.id,
-        name: texts.stageName(stage.id),
-        detail: texts.stageDetail(stage.id, stage.undoLimit),
-        progress: texts.chapterProgress(countSolved(levels), count),
-        // Two stages to a bar, so the meter fills up toward the end.
-        difficulty: Math.min(4, Math.ceil((index + 1) / 2)),
-        levels
+        id: section.id,
+        // What colors the chapter: the stage it is about, mixed, or giant.
+        feature: section.feature,
+        // A round starts with a heading of its own.
+        heading: before?.round === section.round ? null : texts.roundName(section.round),
+        name,
+        detail: texts.stageDetail(section.feature, section.undoLimit),
+        progress: texts.chapterProgress(solved, section.count),
+        difficulty: ROUND_DIFFICULTY[section.round],
+        levels,
+        // Once every level of it is solved, the section offers more like it.
+        practice:
+          solved === section.count
+            ? {
+                index: section.index,
+                label: texts.practiceTile,
+                a11y: texts.practiceTileLabel(name),
+                playing: this.#practice?.section === section.index
+              }
+            : null
       };
-    });
-
-    const masterLevels = this.#levelTiles(STAGE_LEVEL_COUNT + 1, MASTER_STAGE.count);
-    chapters.push({
-      id: MASTER_STAGE.id,
-      name: texts.stageName(MASTER_STAGE.id),
-      detail: texts.stageDetail(MASTER_STAGE.id, MASTER_STAGE.undoLimit),
-      progress: texts.chapterProgress(countSolved(masterLevels), MASTER_STAGE.count),
-      difficulty: 4,
-      levels: masterLevels
-    });
-
-    const giantLevels = this.#levelTiles(
-      STAGE_LEVEL_COUNT + MASTER_STAGE.count + 1,
-      GIANT_STAGE.count
-    );
-    chapters.push({
-      id: GIANT_STAGE.id,
-      name: texts.stageName(GIANT_STAGE.id),
-      detail: texts.stageDetail(GIANT_STAGE.id, GIANT_STAGE.undoLimit),
-      progress: texts.chapterProgress(countSolved(giantLevels), GIANT_STAGE.count),
-      difficulty: 4,
-      levels: giantLevels
     });
 
     return {
@@ -962,7 +1017,7 @@ export class GameController {
         this.#progress.solved >= LEVEL_COUNT
           ? {
               title: texts.finishedCardTitle,
-              text: texts.finishedCardText,
+              text: texts.finishedCardText(LEVEL_COUNT),
               action: texts.finishedCardAction
             }
           : null
@@ -1026,7 +1081,7 @@ export class GameController {
   }
 
   #isDaily() {
-    return !this.#custom && this.#progress.mode === 'daily';
+    return !this.#custom && !this.#practice && this.#progress.mode === 'daily';
   }
 
   /** How the puzzle on the board is played. */
@@ -1035,20 +1090,23 @@ export class GameController {
       const { hidden, undoLimit, capacity } = this.#custom.puzzle;
       return { hiddenColors: hidden, undoLimit, capacity };
     }
+    if (this.#practice) return levelSettings(this.#practice.level);
     return this.#isDaily()
       ? dailySettings(localDateKey(this.#puzzleDay))
       : levelSettings(this.#level);
   }
 
-  /** The stage, then the rules the level adds to the stage's own, then the moves. */
+  /** What the level is about, then the rules it adds to that, then the moves. */
   #levelSubtitle(moveCount) {
-    const stage = stageOfLevel(this.#level);
-    const extras = specialRules(this.#settings()).filter((rule) => rule !== stage.rule);
-    return texts.levelSubtitle(stage.id, extras, moveCount);
+    const feature = levelFeature(this.#practice?.level ?? this.#level);
+    const rule = featureRule(feature);
+    const extras = specialRules(this.#settings()).filter((each) => each !== rule);
+    return texts.levelSubtitle(feature, extras, moveCount);
   }
 
   #title() {
     if (this.#custom) return texts.customTitle(this.#custom.fromEditor);
+    if (this.#practice) return texts.practiceTitle(sectionName(SECTIONS[this.#practice.section]));
     return this.#isDaily()
       ? texts.dailyTitle(this.#puzzleDay, this.#dailySolvedOn(this.#puzzleDay))
       : texts.levelTitle(this.#level);

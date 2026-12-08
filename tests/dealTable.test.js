@@ -5,6 +5,7 @@ import {
   createLevelPuzzle,
   dealPuzzle,
   findLevelDealTicket,
+  levelKey,
   levelSettings
 } from '../src/game/levels.js';
 
@@ -25,13 +26,13 @@ describe('the deals of the levels', () => {
       expect(DEAL_TICKETS[level - 1], `ticket of level ${level}`).toEqual(
         findLevelDealTicket(level)
       );
-      const searched = dealPuzzle(`level-${level}`, levelSettings(level));
+      const searched = dealPuzzle(levelKey(level), levelSettings(level));
       expect(createLevelPuzzle(level), `level ${level}`).toEqual(searched);
     }
   }, 120_000);
 
   it('still deal a puzzle for a level that has no ticket', () => {
     const settings = levelSettings(5);
-    expect(dealPuzzle('level-5', settings, null)).toEqual(createLevelPuzzle(5));
+    expect(dealPuzzle(levelKey(5), settings, null)).toEqual(createLevelPuzzle(5));
   });
 });

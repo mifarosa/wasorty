@@ -1,5 +1,8 @@
 # App Store metinleri
 
+> 1.0.1 ile seviye sayısı 452 oldu (eskiden 400). 1.0 incelemedeyken metinlere dokunma; 1.0.1
+> sürüm sayfasında "400" geçen yerleri "450+" yap.
+
 Karakter sınırları: ad 30, alt başlık 30, tanıtım metni 170, anahtar kelimeler 100, açıklama 4000.
 
 ## Türkçe

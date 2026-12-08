@@ -1,33 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { generatePuzzle, tubeSizes } from '../src/game/generator.js';
+import { FEWEST_MOVES } from '../src/game/fewestTable.js';
 import {
   BOARD_RULES,
+  CATALOG_COUNT,
+  catalogOfLevel,
   createDailyPuzzle,
   createLevelPuzzle,
+  createPracticePuzzle,
   dailySettings,
   dealPuzzle,
-  GIANT_STAGE,
-  isGiantLevel,
-  isMasterLevel,
-  levelCountOf,
+  levelFeature,
+  levelOfCatalog,
   levelSettings,
   LEVEL_COUNT,
-  MASTER_STAGE,
   MAX_COLOR_COUNT,
   rulesFirstUsedAt,
+  SECTIONS,
+  sectionOfLevel,
   specialRules,
-  STAGE_LEVEL_COUNT,
-  STAGE_STARTS,
-  stageOfLevel,
   STAGES
 } from '../src/game/levels.js';
 import { createRandom, hashString } from '../src/game/random.js';
 import { topRun, TUBE_CAPACITY } from '../src/game/rules.js';
 import { solve } from '../src/game/solver.js';
 
-// The first one-way level and the first master level, written out by hand so a change to the
-// dealing shows up here. (Levels 17 and on were renumbered when the long boards came into the
-// stages; level 16 is the same as it always was.)
+// The first one-way level and the first master puzzle of the catalog, written out by hand so a
+// change to the dealing shows up here. A puzzle keeps its deal wherever the plan puts it.
 const PINNED_LEVEL_16 = [
   [0, 2, 3, 1],
   [1, 3, 4, 2],
@@ -76,13 +75,123 @@ describe('random', () => {
   });
 });
 
-describe('stages', () => {
-  const settingsOf = (levels) => levels.map(levelSettings);
-  const rulesOf = (level) => specialRules(levelSettings(level));
+describe('the plan', () => {
+  const rulesOf = (level) => specialRules(levelSettings(level)).filter((r) => r !== 'limitedUndo');
+  const levelsOf = (section) => Array.from({ length: section.count }, (_, i) => section.first + i);
+  const sectionsOf = (round) => SECTIONS.filter((section) => section.round === round);
+  const stageRule = (id) => STAGES.find((stage) => stage.id === id).rule;
 
-  it('follow the plan: where each stage starts, and its undo limit', () => {
-    expect(STAGES.map((stage) => stage.id)).toEqual([
-      'easy',
+  it('goes from the start through three rounds of every stage, the mixed levels and the big boards', () => {
+    expect(SECTIONS.map((section) => section.id)).toEqual([
+      'start',
+      ...['r1', 'r2', 'r3'].flatMap((round) =>
+        ['oneWay', 'tall', 'hidden', 'cracked', 'locked', 'half', 'oil'].map(
+          (id) => `${round}-${id}`
+        )
+      ),
+      'masterEasy',
+      'masterMid',
+      'masterHard',
+      'big-giant',
+      ...['oneWay', 'tall', 'hidden', 'cracked', 'locked', 'half', 'oil'].map((id) => `big-${id}`)
+    ]);
+    expect(LEVEL_COUNT).toBe(452);
+    // The sections follow each other without a gap.
+    SECTIONS.forEach((section, index) => {
+      expect(section.index).toBe(index);
+      expect(section.first).toBe(
+        index === 0 ? 1 : SECTIONS[index - 1].first + SECTIONS[index - 1].count
+      );
+      for (const level of levelsOf(section)) expect(sectionOfLevel(level)).toBe(section);
+    });
+    expect(SECTIONS.at(-1).first + SECTIONS.at(-1).count - 1).toBe(LEVEL_COUNT);
+  });
+
+  it('lets the undo limit tighten round by round, with none at the start and in the first round', () => {
+    const limits = { start: null, r1: null, r2: 5, r3: 4, master: 4, big: 6 };
+    for (const section of SECTIONS) {
+      expect(section.undoLimit, section.id).toBe(limits[section.round]);
+      for (const level of levelsOf(section)) {
+        expect(levelSettings(level).undoLimit).toBe(section.undoLimit);
+      }
+    }
+  });
+
+  it('starts with plain boards of three colors, then four and five', () => {
+    const start = SECTIONS[0];
+    expect(start.count).toBe(15);
+    expect([1, 5, 6, 10, 11, 15].map((level) => levelSettings(level).colorCount)).toEqual([
+      3, 3, 4, 4, 5, 5
+    ]);
+    for (const level of levelsOf(start)) expect(rulesOf(level)).toEqual([]);
+  });
+
+  it('keeps the colors of a round within reach, harder each round, the big boards last', () => {
+    const most = { start: 5, r1: 7, r2: 8, r3: 10, master: 7 };
+    for (const section of SECTIONS) {
+      for (const level of levelsOf(section)) {
+        const colors = levelSettings(level).colorCount;
+        if (section.round === 'big') expect(colors, `level ${level}`).toBeGreaterThanOrEqual(9);
+        else expect(colors, `level ${level}`).toBeLessThanOrEqual(most[section.round]);
+      }
+    }
+  });
+
+  it('brings each rule in on its own, in round one, and every level of a stage has its rule', () => {
+    for (const section of sectionsOf('r1')) {
+      const rule = stageRule(section.feature);
+      // The first five levels are the rule alone; then a few mix it with earlier ones.
+      for (let level = section.first; level < section.first + 5; level++) {
+        expect(rulesOf(level)).toEqual([rule]);
+      }
+    }
+    for (const round of ['r1', 'r2', 'r3']) {
+      for (const section of sectionsOf(round)) {
+        for (const level of levelsOf(section))
+          expect(rulesOf(level)).toContain(stageRule(section.feature));
+      }
+    }
+  });
+
+  it('ends the section of every stage with a few levels that mix its rule with earlier ones', () => {
+    const mixes = { r1: 3, r2: 4, r3: 4 };
+    for (const round of ['r1', 'r2', 'r3']) {
+      for (const section of sectionsOf(round)) {
+        const mixed = levelsOf(section).filter((level) => catalogOfLevel(level) === null);
+        // The first stage of the first round has nothing before it to mix with.
+        const count = round === 'r1' && section.feature === 'oneWay' ? 0 : mixes[round];
+        expect(mixed, section.id).toHaveLength(count);
+        // They come last in the section.
+        expect(mixed).toEqual(levelsOf(section).slice(section.count - count));
+        const rank = BOARD_RULES.indexOf(stageRule(section.feature));
+        for (const level of mixed) {
+          expect(levelFeature(level)).toBe('master');
+          const rules = rulesOf(level);
+          expect(rules).toContain(stageRule(section.feature));
+          expect(rules.length).toBeGreaterThanOrEqual(2);
+          if (rank > 0)
+            for (const rule of rules) expect(BOARD_RULES.indexOf(rule)).toBeLessThanOrEqual(rank);
+        }
+      }
+    }
+  });
+
+  it('puts the mixed puzzles from the quickest to the longest, three or four rules each', () => {
+    const master = sectionsOf('master').flatMap(levelsOf);
+    expect(master).toHaveLength(40);
+    for (let i = 1; i < master.length; i++) {
+      expect(FEWEST_MOVES[master[i] - 1]).toBeGreaterThanOrEqual(FEWEST_MOVES[master[i - 1] - 1]);
+    }
+    for (const level of master) {
+      expect(rulesOf(level).length).toBeGreaterThanOrEqual(3);
+      expect(rulesOf(level).length).toBeLessThanOrEqual(4);
+    }
+  });
+
+  it('ends with the big boards of every stage, the plain giant ones first', () => {
+    const big = sectionsOf('big');
+    expect(big.map((section) => section.feature)).toEqual([
+      'giant',
       'oneWay',
       'tall',
       'hidden',
@@ -91,100 +200,30 @@ describe('stages', () => {
       'half',
       'oil'
     ]);
-    expect(STAGE_STARTS).toEqual([1, 16, 44, 77, 107, 152, 202, 259]);
-    expect(STAGE_LEVEL_COUNT).toBe(320);
-    expect(STAGES.map((stage) => stage.undoLimit)).toEqual([null, 4, 4, 3, 3, 3, 3, 3]);
-    expect(levelSettings(321).undoLimit).toBe(3);
-    expect(stageOfLevel(320).id).toBe('oil');
-    expect(stageOfLevel(321)).toBe(MASTER_STAGE);
-    expect(stageOfLevel(361)).toBe(GIANT_STAGE);
-  });
-
-  it('keep the easy stage plain, with three colors and then four and five', () => {
-    expect(settingsOf([1, 5, 6, 10, 11, 15]).map((s) => s.colorCount)).toEqual([3, 3, 4, 4, 5, 5]);
-    for (let level = 1; level <= 15; level++) expect(rulesOf(level)).toEqual([]);
-  });
-
-  it('bring in each stage rule on its own for the first five levels', () => {
-    STAGES.slice(1).forEach((stage, i) => {
-      const first = STAGE_STARTS[i + 1];
-      for (let level = first; level < first + 5; level++) {
-        expect(rulesOf(level)).toEqual(['limitedUndo', stage.rule]);
-      }
-    });
-  });
-
-  it('use the stage rule in every level of the stage', () => {
-    for (let level = 16; level <= STAGE_LEVEL_COUNT; level++) {
-      expect(rulesOf(level)).toContain(stageOfLevel(level).rule);
+    const giant = levelsOf(big[0]);
+    expect(giant).toHaveLength(10);
+    for (const level of giant) expect(rulesOf(level)).toEqual([]);
+    expect(levelSettings(giant[0]).colorCount).toBe(12);
+    expect(levelSettings(giant.at(-1)).colorCount).toBe(16);
+    for (const section of big.slice(1)) {
+      for (const level of levelsOf(section))
+        expect(rulesOf(level)).toContain(stageRule(section.feature));
     }
   });
 
-  it('mix in only rules of earlier stages', () => {
-    for (let level = 16; level <= STAGE_LEVEL_COUNT; level++) {
-      const stageRank = BOARD_RULES.indexOf(stageOfLevel(level).rule);
-      for (const rule of rulesOf(level).filter((r) => r !== 'limitedUndo')) {
-        expect(BOARD_RULES.indexOf(rule)).toBeLessThanOrEqual(stageRank);
-      }
+  it('keeps every puzzle of the catalog once, but thirty of the giant ones', () => {
+    const kept = new Set();
+    for (let level = 1; level <= LEVEL_COUNT; level++) {
+      const id = catalogOfLevel(level);
+      if (id === null) continue;
+      expect(kept.has(id)).toBe(false);
+      kept.add(id);
+      expect(levelOfCatalog(id)).toBe(level);
     }
-  });
-
-  it('follow the parts of the plan', () => {
-    // 49–58: tall tubes with one-way tubes; 92–106: hidden with both earlier rules.
-    expect(rulesOf(53)).toEqual(['limitedUndo', 'oneWayTube', 'tallTubes']);
-    expect(rulesOf(100)).toEqual(['limitedUndo', 'oneWayTube', 'tallTubes', 'hiddenColors']);
-    // 172–191: two locks.
-    expect(levelSettings(180).lockedTubeCount).toBe(2);
-    // 207–226: half tubes with tall tubes.
-    expect(rulesOf(215)).toEqual(['limitedUndo', 'tallTubes', 'halfTube']);
-    // 284–308: oil with two or three earlier rules.
-    for (let level = 284; level <= 308; level++) {
-      expect(rulesOf(level).length - 2).toBeGreaterThanOrEqual(2);
-    }
-  });
-
-  it('end every stage but the hidden one with long boards of eleven colors and more', () => {
-    // The last levels of a stage, each with their own undo limit: forty moves are not three
-    // undos' worth.
-    const ends = { 1: 43, 2: 76, 4: 151, 5: 201, 6: 258, 7: 320 };
-    for (const [index, last] of Object.entries(ends)) {
-      const level = last; // the last level of the stage
-      expect(levelSettings(level).colorCount, `level ${level}`).toBeGreaterThanOrEqual(10);
-      expect(levelSettings(level).undoLimit).toBe(6);
-      expect(stageOfLevel(level).id).toBe(STAGES[index].id);
-    }
-    expect(levelSettings(106).colorCount).toBeLessThanOrEqual(8);
-  });
-
-  it('has 400 levels: the stages, 40 master levels and 40 giant ones', () => {
-    expect(LEVEL_COUNT).toBe(400);
-    expect(levelCountOf(MASTER_STAGE)).toBe(40);
-    expect(levelCountOf(GIANT_STAGE)).toBe(40);
-    expect(isMasterLevel(320)).toBe(false);
-    expect(isMasterLevel(321)).toBe(true);
-    expect(isMasterLevel(360)).toBe(true);
-    expect(isMasterLevel(361)).toBe(false);
-    expect(isGiantLevel(361)).toBe(true);
-    expect(isGiantLevel(400)).toBe(true);
-  });
-
-  it('make the giant levels plain boards of twelve colors rising to sixteen', () => {
-    for (let level = 361; level <= LEVEL_COUNT; level++) {
-      expect(rulesOf(level)).toEqual(['limitedUndo']);
-      expect(levelSettings(level).colorCount).toBeGreaterThanOrEqual(12);
-      expect(levelSettings(level).colorCount).toBeLessThanOrEqual(16);
-    }
-    expect(levelSettings(361).colorCount).toBe(12);
-    expect(levelSettings(400).colorCount).toBe(16);
-  });
-
-  it('mix three or four rules into every master level, the same for everyone', () => {
-    for (let level = 321; level <= 360; level++) {
-      const count = rulesOf(level).filter((rule) => rule !== 'limitedUndo').length;
-      expect(count).toBeGreaterThanOrEqual(3);
-      expect(count).toBeLessThanOrEqual(4);
-    }
-    expect(levelSettings(5000)).toEqual(levelSettings(5000));
+    expect(CATALOG_COUNT).toBe(400);
+    expect(kept.size).toBe(370);
+    for (let id = 1; id <= 360; id++) expect(kept.has(id), `catalog ${id}`).toBe(true);
+    expect(levelOfCatalog(362)).toBeNull();
   });
 
   it('keep two spare tubes, and one plain empty tube next to a lock or oil', () => {
@@ -206,13 +245,36 @@ describe('stages', () => {
 });
 
 describe('rulesFirstUsedAt', () => {
-  it('names the stage rule and a new undo limit at the first level of a stage, and only there', () => {
-    expect(rulesFirstUsedAt(16)).toEqual(['limitedUndo', 'oneWayTube']);
-    expect(rulesFirstUsedAt(44)).toEqual(['tallTubes']);
-    expect(rulesFirstUsedAt(77)).toEqual(['limitedUndo', 'hiddenColors']);
-    expect(rulesFirstUsedAt(259)).toEqual(['oil']);
-    for (const level of [1, 2, 17, 60, 62, 320, 321, 400]) {
-      expect(rulesFirstUsedAt(level)).toEqual([]);
+  const first = (id) => SECTIONS.find((section) => section.id === id).first;
+
+  it('names every rule at the first level that has it, and the undo limit where it changes', () => {
+    const told = {};
+    for (let level = 1; level <= LEVEL_COUNT; level++) {
+      for (const rule of rulesFirstUsedAt(level)) (told[rule] ??= []).push(level);
+    }
+    expect(told).toEqual({
+      oneWayTube: [16],
+      tallTubes: [21],
+      hiddenColors: [29],
+      crackedTube: [37],
+      lockedTube: [45],
+      halfTube: [53],
+      oil: [61],
+      // Round two brings the limit in (5), round three tightens it (4), the big boards loosen it (6).
+      limitedUndo: [first('r2-oneWay'), first('r3-oneWay'), first('big-giant')]
+    });
+  });
+});
+
+describe('practice', () => {
+  it('deals a new puzzle like a level, the same for the same seed', () => {
+    for (const section of SECTIONS) {
+      const level = section.first + section.count - 1;
+      const { tubes, board } = createPracticePuzzle(level, 7);
+      expect(createPracticePuzzle(level, 7).tubes).toEqual(tubes);
+      expect(createPracticePuzzle(level, 8).tubes).not.toEqual(tubes);
+      expect(countUnits(tubes).size).toBe(levelSettings(level).colorCount);
+      expect(solve(tubes, { board })).not.toBeNull();
     }
   });
 });
@@ -246,7 +308,7 @@ describe('level and daily puzzles', () => {
   it('keeps level layouts stable across releases', () => {
     expect(createLevelPuzzle(1).tubes).toEqual([[1, 0, 1, 2], [0, 2, 1, 2], [1, 0, 0, 2], [], []]);
     expect(createLevelPuzzle(16).tubes).toEqual(PINNED_LEVEL_16);
-    expect(createLevelPuzzle(321).tubes).toEqual(PINNED_LEVEL_321);
+    expect(createLevelPuzzle(levelOfCatalog(321)).tubes).toEqual(PINNED_LEVEL_321);
   });
 
   it(

@@ -1,5 +1,5 @@
 import { ATTEMPTS_KEPT, INITIAL_HINTS, MAX_SPARE_UNDOS } from './economy.js';
-import { LEVEL_COUNT } from '../game/levels.js';
+import { LEVEL_COUNT, catalogOfLevel, levelOfCatalog } from '../game/levels.js';
 import { MAX_STARS } from '../game/stars.js';
 
 /**
@@ -25,7 +25,12 @@ import { MAX_STARS } from '../game/stars.js';
  *   first
  */
 
-const STORAGE_KEY = 'suloop:progress:v1';
+/**
+ * Where progress is kept. Version 2 numbers the levels in the order of the plan (see levels.js);
+ * version 1 numbered them as the catalog does, and is read once to carry a player over.
+ */
+const STORAGE_KEY = 'suloop:progress:v2';
+const CATALOG_STORAGE_KEY = 'suloop:progress:v1';
 
 /** @type {Readonly<Progress>} */
 export const INITIAL_PROGRESS = Object.freeze({
@@ -111,10 +116,42 @@ function isStars(value) {
  */
 export function loadProgress(storage = browserStorage()) {
   try {
-    return normalizeProgress(JSON.parse(storage?.getItem(STORAGE_KEY) ?? 'null'));
+    const saved = storage?.getItem(STORAGE_KEY) ?? null;
+    if (saved !== null) return normalizeProgress(JSON.parse(saved));
+    const old = storage?.getItem(CATALOG_STORAGE_KEY) ?? null;
+    return old === null ? { ...INITIAL_PROGRESS } : progressFromCatalog(JSON.parse(old));
   } catch {
     return { ...INITIAL_PROGRESS };
   }
+}
+
+/**
+ * Carries progress over from the order of the catalog (the first releases) to the order of the
+ * plan. Every puzzle keeps its stars and solutions where it is now. The player is as far as the
+ * puzzles they solved reach without a gap: the new levels the plan put in between them count as
+ * solved, and the first puzzle they had not solved yet is where they go on.
+ * @returns {Progress}
+ */
+export function progressFromCatalog(saved) {
+  const old = normalizeProgress(saved);
+  const records = {};
+  for (const [id, record] of Object.entries(old.records)) {
+    const level = levelOfCatalog(Number(id));
+    if (level !== null) records[level] = record;
+  }
+  let solved = 0;
+  for (let level = 1; level <= LEVEL_COUNT; level++) {
+    const id = catalogOfLevel(level);
+    if (id === null) continue;
+    if (id > old.solved) break;
+    solved = level;
+  }
+  return normalizeProgress({
+    ...old,
+    solved,
+    current: Math.min(solved + 1, LEVEL_COUNT),
+    records
+  });
 }
 
 /**

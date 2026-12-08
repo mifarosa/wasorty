@@ -110,6 +110,7 @@ hud.bindActions({
 menu.bindActions({
   onPickLevel: (level) => controller.playLevel(level),
   onPickDaily: () => controller.playDaily(),
+  onPickPractice: (section) => controller.playPractice(section),
   onLeaderboard: () => {
     controller.closeLevels();
     showLeaderboard();
@@ -321,7 +322,11 @@ function announceNews() {
     if (storage?.getItem(key) === current) return;
     storage?.setItem(key, current);
     // A new player has nothing to compare with.
-    if (storage?.getItem('suloop:progress:v1') === null) return;
+    if (
+      storage?.getItem('suloop:progress:v2') === null &&
+      storage?.getItem('suloop:progress:v1') === null
+    )
+      return;
   } catch {
     // Without storage the note would come every time; leave it out.
     return;

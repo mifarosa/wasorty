@@ -3,7 +3,7 @@ import { GameController, DAILY_HINTS } from '../src/app/controller.js';
 import { AD_REWARD } from '../src/app/economy.js';
 import { setLanguage } from '../src/app/i18n.js';
 import { INITIAL_PROGRESS } from '../src/app/progress.js';
-import { createLevelPuzzle } from '../src/game/levels.js';
+import { SECTIONS, createLevelPuzzle, levelSettings } from '../src/game/levels.js';
 import { fewestMovesOfPuzzle } from '../src/game/puzzleFewest.js';
 import { solve } from '../src/game/solver.js';
 import { NativeHud } from '../app/src/NativeHud.js';
@@ -67,22 +67,21 @@ describe('offering an ad when the hints or the undos are used up', () => {
   });
 
   it('offers an ad when the undos of a level are used up, and takes a spare undo from it', async () => {
-    const game = start({ ...INITIAL_PROGRESS, solved: 79, current: 80, spareUndos: 0 });
-    const { tubes, board } = createLevelPuzzle(80);
-    const [first, second, third] = solve(tubes, { board });
+    // A level of the third round, which allows four undos.
+    const level = SECTIONS.find((section) => section.round === 'r3').first;
+    expect(levelSettings(level).undoLimit).toBe(4);
+    const game = start({ ...INITIAL_PROGRESS, solved: level - 1, current: level, spareUndos: 0 });
+    const { tubes, board } = createLevelPuzzle(level);
+    const moves = solve(tubes, { board }).slice(0, 4);
     const play = async ([from, to]) => {
       await game.tapTube(from);
       await game.tapTube(to);
     };
-    await play(first);
-    await play(second);
-    await play(third);
-    game.undo();
-    game.undo();
-    game.undo();
-    await play(first);
+    for (const move of moves) await play(move);
+    for (let i = 0; i < 4; i++) game.undo();
+    await play(moves[0]);
 
-    // Three undos were allowed; there is a move to take back, but no undo left.
+    // Four undos were allowed; there is a move to take back, but no undo left.
     expect(hud.state.view.canUndo).toBe(false);
     expect(hud.state.view.undoOffer).toBe(true);
     game.undo();

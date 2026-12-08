@@ -180,3 +180,21 @@ Sınırlar: bu yol **production** build içindir (TestFlight'a gider). Telefona 
     3,5 sn sonra boştayken tek tek hazırlanıyor, ilk dökmede takılma olmasın.
   - Konfeti Android'de daha seyrek (her 3 parçadan biri).
   - Sadece JavaScript tarafı; web sürümünün çizimi aynı kaldı.
+
+## Yeni seviye sırası ve "Benzeri" (1.0.1)
+
+- **Sıra:** 452 seviye, 33 bölüm. Her kural üç turda döner (Tur 1 giriş, Tur 2 orta, Tur 3 zor),
+  her bölümden sonra önceki kurallarla karmalar, sonra Büyük karma (kolaydan zora), en sonda her
+  bölümün büyüğü. Ayrıntı `src/game/levels.js` ve README'de. Bulmacalar eski katalogdan, aynı
+  tohumlarla geliyor; yeni olanlar 74 karma ve 8 Gizli Renk büyüğü, Dev'in 30'u çıktı.
+- **Geri alma:** Başlangıç ve Tur 1 sınırsız, Tur 2'de 5, Tur 3 ve Büyük karmada 4, Büyüklerde 6.
+- **Benzeri:** Bir bölüm bitince sonunda "Benzeri" kutusu çıkar; bölümün rastgele bir seviyesinin
+  ayarlarıyla yeni bir bulmaca. İlerleme ve yıldız kaydetmez; kazanınca "Bir tane daha".
+  En az hamle telefonda küçük bütçeyle hesaplanır (en kötü ~80 ms bilgisayarda).
+- **İlerleme taşıma:** Cihazda `suloop:progress:v1` → `v2`, hesapta `progress` → `progress2` bir
+  kerelik taşınır. Yıldızlar bulmacayla birlikte yeni yerine gider; oyuncu, çözdüğü bulmacaların
+  boşluksuz ulaştığı yere kadar ilerlemiş sayılır.
+- **Firestore kuralları:** `progress2` için yeni kural var (`solved <= 452`). Merge'den önce ya da
+  hemen sonra Firebase konsolunda yayınlanmalı, yoksa web'de hesaba kaydetme hata verir. Eski
+  `progress` kuralı değişmedi; Apple'ın incelediği 1.0 etkilenmez.
+- **Tablolar:** `npm run bake` dağıtım ve en az hamle tablolarını yeni sıraya göre üretir.

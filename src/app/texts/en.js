@@ -26,6 +26,20 @@ const stageRules = {
   master: '3–4 mixed rules in every level',
   giant: 'Boards of 12–16 colors'
 };
+/** The sections of the mixed levels, which share a stage name (see sectionName). */
+const sectionNames = {
+  masterEasy: 'Mixed · Easy',
+  masterMid: 'Mixed · Medium',
+  masterHard: 'Mixed · Hard'
+};
+const roundNames = {
+  start: 'Start',
+  r1: 'Round 1 · First steps',
+  r2: 'Round 2 · Medium',
+  r3: 'Round 3 · Hard',
+  master: 'Grand mix',
+  big: 'Big boards'
+};
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 const moves = (count) => plural(count, 'move', 'moves');
 /** Seconds as m:ss, or h:mm:ss past an hour. */
@@ -63,7 +77,7 @@ const ruleTexts = {
     'tube or onto the same color. A tube filled with one color gets a cap; you win when all ' +
     'of them are capped or empty.',
   limitedUndo: ({ undoLimit }) =>
-    `In this stage every level gives you ${undoLimit} undos; a restart gives them back. ` +
+    `In this section every level gives you ${undoLimit} undos; a restart gives them back. ` +
     'When they run out, the spare undos you earned are used.',
   hiddenColors: () => 'The colors below are hidden; they show as the ones above are poured off.',
   tallTubes: ({ capacity }) =>
@@ -83,6 +97,10 @@ export const en = {
   dailyTitle: (date, solved) => `Daily puzzle · ${dayAndMonth.format(date)}${solved ? ' ✓' : ''}`,
   moves,
   stageName: (stageId) => stageNames[stageId],
+  /** A section of the level list: its stage, or for the mixed ones which of them. */
+  sectionName: (sectionId, stageId) => sectionNames[sectionId] ?? stageNames[stageId],
+  /** The heading of a round of sections in the level list. */
+  roundName: (roundId) => roundNames[roundId],
   /** The stage, then the rules the level adds; past two, just how many (the info has them). */
   levelSubtitle: (stageId, rules, moveCount) => {
     const tags = rules.filter((rule) => rule in ruleTags).map((rule) => ruleTags[rule]);
@@ -153,7 +171,13 @@ export const en = {
   starsLabel: (stars) => `${stars} out of 3 stars`,
   yourMoves: 'Your moves',
   fewestMoves: (proven) => (proven ? 'Fewest' : 'Shortest found'),
-  stageOpened: (stageId) => `New stage unlocked: ${stageNames[stageId]}!`,
+  stageOpened: (round, name) => `New section unlocked: ${round} · ${name}!`,
+  // More of a solved section (practice): a new puzzle like its levels, that counts for nothing.
+  practiceUnlocked: (name) => `${name} done! Play more like it from the level list.`,
+  practiceTile: 'More',
+  practiceTileLabel: (name) => `${name}: play a puzzle like these`,
+  practiceTitle: (name) => `More · ${name}`,
+  practiceNext: 'One more',
   earnedUndo: '+1 spare undo',
   newsDailyRules:
     "What's new: the daily puzzle now has special rules too. Today's puzzle changed as well; your earlier results stay.",
@@ -243,7 +267,7 @@ export const en = {
   // The end of the game
   coffee: '☕ Buy me a coffee',
   finishGame: 'Finish',
-  shareFinishText: (stars, max) => `Wasorty · I finished all 300 levels! ⭐ ${stars}/${max}`,
+  shareFinishText: (stars, max) => `Wasorty · I finished all ${max / 3} levels! ⭐ ${stars}/${max}`,
   finishTitle: 'You did it!',
   finishText: (total) => `You finished all ${total} levels.`,
   finishStars: 'Stars',
@@ -251,7 +275,7 @@ export const en = {
   finishShare: 'Share',
   finishLevels: 'Levels',
   finishedCardTitle: 'Completed',
-  finishedCardText: 'You finished all 300 levels',
+  finishedCardText: (count) => `You finished all ${count} levels`,
   finishedCardAction: 'Open',
 
   // Sharing a result

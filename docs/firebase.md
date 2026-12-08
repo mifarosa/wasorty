@@ -10,9 +10,13 @@ works as before and progress stays on the device.
 | ------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
 | `usernames/{lower}` | which player has a username (one owner per name)                                                   | anyone can look a name up; the owner can delete it |
 | `profiles/{uid}`    | the player's public username                                                                       | anyone can read; only the owner writes             |
-| `progress/{uid}`    | solved levels, best stars and last 5 solutions per level, hints, spare undos, recent daily results | only the owner                                     |
+| `progress2/{uid}`   | solved levels, best stars and last 5 solutions per level, hints, spare undos, recent daily results | only the owner                                     |
+| `progress/{uid}`    | the same, levels in the order of the first releases (app 1.0); read once to carry a player over    | only the owner                                     |
 
-The rules are in `firestore.rules`. Progress only grows when two devices meet (see
+The rules are in `firestore.rules`. The levels were put in a new order (see `src/game/levels.js`):
+`progress2` numbers them in that order, `progress` in the old one. A player without `progress2`
+is carried over from `progress` once; the old document stays for the app versions that still read
+it. **Publish the rules before the new order reaches players**, or saving to the account fails. Progress only grows when two devices meet (see
 `src/app/cloudProgress.js`): solved levels, best stars and daily results are never lowered.
 
 ## One-time setup (already done for `suloop-8ee05`)

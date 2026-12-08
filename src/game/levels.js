@@ -58,9 +58,13 @@ export const BOARD_RULES = Object.freeze([
 ]);
 
 /**
- * The stages of the game. Each one after the first brings in one rule: it comes on its own
- * first, then mixed with rules of the stages before, in parts that get harder. The undo limit
- * tightens as the rules pile up.
+ * THE CATALOG. The puzzles of the game, by the number each had in the first releases of the
+ * game (1 to CATALOG_COUNT): `level-<number>` seeds the deal and `rules-<number>` the rules,
+ * so a puzzle stays the same wherever the order below puts it. The order the player meets them
+ * in is LEVEL_PLAN, further down.
+ *
+ * The stages of the catalog. Each one after the first brings in one rule: it comes on its own
+ * first, then mixed with rules of the stages before, in parts that get harder.
  *
  * A part lists its levels (`count`), the colors rising across it, rules every level of it
  * adds (`also`), a range of rules drawn for each level (`pick`), and a rule whose tube comes
@@ -181,7 +185,7 @@ export const STAGES = Object.freeze([
   }
 ]);
 
-/** The last 40 levels, each with a few rules drawn from all of them; the game ends there. */
+/** 40 puzzles, each with a few rules drawn from all of them. */
 export const MASTER_STAGE = Object.freeze({
   id: 'master',
   count: 40,
@@ -192,8 +196,8 @@ export const MASTER_STAGE = Object.freeze({
 });
 
 /**
- * The last 40 levels, after the master levels: plain boards of twelve colors and more, the kind
- * of board a phone has room for when the tubes are drawn in four rows. The game ends there.
+ * 40 plain boards of twelve colors and more, the kind of board a phone has room for when the
+ * tubes are drawn in four rows.
  */
 export const GIANT_STAGE = Object.freeze({
   id: 'giant',
@@ -205,14 +209,14 @@ export const GIANT_STAGE = Object.freeze({
 
 const stageLevelCount = (stage) => stage.parts.reduce((sum, part) => sum + part.count, 0);
 
-/** Levels in the stages; every level after them is a master level. */
-export const STAGE_LEVEL_COUNT = STAGES.reduce((sum, stage) => sum + stageLevelCount(stage), 0);
+/** Puzzles of the catalog in the stages; the master puzzles come after them, then the giant ones. */
+const STAGE_LEVEL_COUNT = STAGES.reduce((sum, stage) => sum + stageLevelCount(stage), 0);
 
-/** Every level of the game: the stages, then the master levels, then the giant ones. */
-export const LEVEL_COUNT = STAGE_LEVEL_COUNT + MASTER_STAGE.count + GIANT_STAGE.count;
+/** Every puzzle of the catalog. */
+export const CATALOG_COUNT = STAGE_LEVEL_COUNT + MASTER_STAGE.count + GIANT_STAGE.count;
 
-/** The first level of each stage, by stage index. */
-export const STAGE_STARTS = Object.freeze(
+/** The number of the first puzzle of each stage in the catalog, by stage index. */
+const STAGE_STARTS = Object.freeze(
   STAGES.map(
     (_, index) => 1 + STAGES.slice(0, index).reduce((sum, s) => sum + stageLevelCount(s), 0)
   )
@@ -228,26 +232,12 @@ export const MAX_COLOR_COUNT = Math.max(
 /** Seeds to try for one puzzle. Almost every puzzle comes from the first one. */
 const SEED_ATTEMPTS = 10;
 
-/** Whether a level is one of the master levels, right after the stages. */
-export function isMasterLevel(level) {
+function isMasterLevel(level) {
   return level > STAGE_LEVEL_COUNT && level <= STAGE_LEVEL_COUNT + MASTER_STAGE.count;
 }
 
-/** Whether a level is one of the giant levels, the last of the game. */
-export function isGiantLevel(level) {
+function isGiantLevel(level) {
   return level > STAGE_LEVEL_COUNT + MASTER_STAGE.count;
-}
-
-/** The stage a level belongs to: one of STAGES, then MASTER_STAGE, then GIANT_STAGE. */
-export function stageOfLevel(level) {
-  if (isGiantLevel(level)) return GIANT_STAGE;
-  return isMasterLevel(level) ? MASTER_STAGE : STAGES[stageIndexOfLevel(level)];
-}
-
-/** How many levels a stage has. */
-export function levelCountOf(stage) {
-  if (stage === MASTER_STAGE) return MASTER_STAGE.count;
-  return stage === GIANT_STAGE ? GIANT_STAGE.count : stageLevelCount(stage);
 }
 
 function stageIndexOfLevel(level) {
@@ -257,11 +247,12 @@ function stageIndexOfLevel(level) {
 }
 
 /**
- * How a level is dealt and played.
- * @param {number} level 1 or more
+ * How a puzzle of the catalog is dealt and played, by its number there. Its undo limit is the
+ * catalog's; the plan sets its own.
+ * @param {number} level 1 to CATALOG_COUNT
  * @returns {Readonly<PuzzleSettings>}
  */
-export function levelSettings(level) {
+function catalogSettings(level) {
   // Drawn rules and colors come from a seed of their own, so they never change a deal.
   const random = createRandom(hashString(`rules-${level}`));
   if (isGiantLevel(level)) {
@@ -358,30 +349,268 @@ export function specialRules(settings) {
 }
 
 /**
- * What a level is the first to bring, so the game can explain it there: the rule of a stage
- * at its first level, and the undo limit wherever it changes.
- * @returns {SpecialRule[]}
+ * THE PLAN: the order the player meets the puzzles in. Rather than one stage after the other,
+ * each getting hard on its own, every rule comes back three times, each time harder, so the game
+ * goes up and down like the teeth of a saw instead of up a wall:
+ *
+ * - the start: plain boards (the easy stage);
+ * - round 1: the first part of every stage, the rule on its own, with no undo limit; after each
+ *   stage a few levels that mix its rule with the ones before (`MIXES`);
+ * - round 2: the middle parts, 5 undos; round 3: the hard parts, 4 undos; each with its mixes;
+ * - the master puzzles, from the quickest to the longest, in three sections;
+ * - the big boards: the long boards at the end of every stage, and the giant plain ones.
+ *
+ * Every section, once solved, also offers more like it (see the practice of GameController).
  */
-export function rulesFirstUsedAt(level) {
-  if (level > STAGE_LEVEL_COUNT) return [];
-  const stageIndex = stageIndexOfLevel(level);
-  if (level !== STAGE_STARTS[stageIndex]) return [];
+const ROUNDS = Object.freeze([
+  { id: 'r1', part: 0, undoLimit: null, mixes: 3, extra: [1, 1], colors: [5, 6] },
+  { id: 'r2', part: 1, undoLimit: 5, mixes: 4, extra: [1, 1], colors: [6, 7] },
+  { id: 'r3', part: 2, undoLimit: 4, mixes: 4, extra: [1, 2], colors: [7, 8] }
+]);
+const MASTER_UNDO_LIMIT = 4;
+const BIG_UNDO_LIMIT = 6;
 
+/**
+ * The master puzzles from the quickest to the longest (by their fewest moves), so that the three
+ * master sections go from easy to hard.
+ */
+const MASTER_ORDER = Object.freeze([
+  323, 335, 343, 332, 344, 324, 330, 355, 358, 328, 329, 346, 337, 352, 359, 322, 333, 336, 356,
+  326, 331, 340, 350, 351, 334, 345, 348, 354, 325, 327, 347, 353, 339, 341, 349, 338, 342, 321,
+  357, 360
+]);
+/** How many master puzzles each master section takes. */
+const MASTER_SECTIONS = Object.freeze([
+  ['masterEasy', 13],
+  ['masterMid', 13],
+  ['masterHard', 14]
+]);
+/** Every fourth giant puzzle, twelve colors up to sixteen: the big boards of the plain stage. */
+const GIANT_PICK = 4;
+/** The big boards of the hidden stage, which the catalog has none of. */
+const BIG_HIDDEN = Object.freeze({ count: 8, colors: [9, 10] });
+
+/** The catalog numbers of the puzzles in part `partIndex` of stage `stageIndex`. */
+function catalogPart(stageIndex, partIndex) {
   const stage = STAGES[stageIndex];
-  const before = STAGES[stageIndex - 1];
-  const news = [];
-  if (stage.undoLimit !== null && stage.undoLimit !== before?.undoLimit) news.push('limitedUndo');
-  if (stage.rule) news.push(stage.rule);
-  return news;
+  const first =
+    STAGE_STARTS[stageIndex] +
+    stage.parts.slice(0, partIndex).reduce((sum, part) => sum + part.count, 0);
+  return Array.from({ length: stage.parts[partIndex]?.count ?? 0 }, (_, i) => first + i);
+}
+
+const fromCatalog = (id, feature, undoLimit) => ({
+  key: `level-${id}`,
+  catalog: id,
+  feature,
+  settings: Object.freeze({ ...catalogSettings(id), undoLimit })
+});
+
+/**
+ * A level that mixes the rule of `stage` with one or two rules of the stages before it (with all
+ * the others for the first stage), as easy as the round asks.
+ */
+function mixLevel(round, stage, index) {
+  const random = createRandom(hashString(`mix-${round.id}-${stage.id}-${index}`));
+  const before = BOARD_RULES.slice(0, BOARD_RULES.indexOf(stage.rule));
+  const pool = before.length > 0 ? before : BOARD_RULES.filter((rule) => rule !== stage.rule);
+  const extra = drawRules(random, { from: pool, count: round.extra });
+  const rules = BOARD_RULES.filter((rule) => rule === stage.rule || extra.includes(rule));
+  const [fewest, most] = round.colors;
+  const heavy = rules.includes('oil') || rules.includes('lockedTube');
+  const colorCount = Math.max(
+    4,
+    fewest + Math.floor(random() * (most - fewest + 1)) - (rules.length - 2) - (heavy ? 1 : 0)
+  );
+  return {
+    key: `mix-${round.id}-${stage.id}-${index}`,
+    catalog: null,
+    feature: 'master',
+    settings: Object.freeze(buildSettings({ colorCount, rules, undoLimit: round.undoLimit }))
+  };
+}
+
+function bigHiddenLevel(index) {
+  const [from, to] = BIG_HIDDEN.colors;
+  const colorCount = from + Math.floor((index * (to - from + 1)) / BIG_HIDDEN.count);
+  return {
+    key: `big-hidden-${index}`,
+    catalog: null,
+    feature: 'hidden',
+    settings: Object.freeze(
+      buildSettings({ colorCount, rules: ['hiddenColors'], undoLimit: BIG_UNDO_LIMIT })
+    )
+  };
+}
+
+function buildPlan() {
+  const sections = [];
+  const add = (id, round, feature, undoLimit, levels) =>
+    sections.push({ id, round, feature, undoLimit, levels });
+
+  add(
+    'start',
+    'start',
+    'easy',
+    null,
+    [...catalogPart(0, 0), ...catalogPart(0, 1)].map((id) => fromCatalog(id, 'easy', null))
+  );
+
+  for (const round of ROUNDS) {
+    STAGES.forEach((stage, stageIndex) => {
+      if (stageIndex === 0) return;
+      const levels = catalogPart(stageIndex, round.part).map((id) =>
+        fromCatalog(id, stage.id, round.undoLimit)
+      );
+      // The first stage of the first round has nothing before it to mix with.
+      const mixes = round.part === 0 && stageIndex === 1 ? 0 : round.mixes;
+      for (let i = 0; i < mixes; i++) levels.push(mixLevel(round, stage, i));
+      add(`${round.id}-${stage.id}`, round.id, stage.id, round.undoLimit, levels);
+    });
+  }
+
+  let taken = 0;
+  for (const [id, count] of MASTER_SECTIONS) {
+    const ids = MASTER_ORDER.slice(taken, taken + count);
+    taken += count;
+    add(
+      id,
+      'master',
+      'master',
+      MASTER_UNDO_LIMIT,
+      ids.map((n) => fromCatalog(n, 'master', MASTER_UNDO_LIMIT))
+    );
+  }
+
+  const giantFirst = STAGE_LEVEL_COUNT + MASTER_STAGE.count + 1;
+  const giants = Array.from(
+    { length: GIANT_STAGE.count / GIANT_PICK },
+    (_, i) => giantFirst + i * GIANT_PICK
+  );
+  add(
+    'big-giant',
+    'big',
+    'giant',
+    BIG_UNDO_LIMIT,
+    giants.map((id) => fromCatalog(id, 'giant', BIG_UNDO_LIMIT))
+  );
+  STAGES.forEach((stage, stageIndex) => {
+    if (stageIndex === 0) return;
+    const levels =
+      stage.id === 'hidden'
+        ? Array.from({ length: BIG_HIDDEN.count }, (_, i) => bigHiddenLevel(i))
+        : catalogPart(stageIndex, 3).map((id) => fromCatalog(id, stage.id, BIG_UNDO_LIMIT));
+    add(`big-${stage.id}`, 'big', stage.id, BIG_UNDO_LIMIT, levels);
+  });
+  return sections;
+}
+
+const PLAN_SECTIONS = buildPlan();
+
+/** Every level of the game in order (index 0 is level 1). */
+const LEVEL_PLAN = Object.freeze(PLAN_SECTIONS.flatMap((section) => section.levels));
+
+/** Every level of the game. */
+export const LEVEL_COUNT = LEVEL_PLAN.length;
+
+/**
+ * The sections of the game in order, as the level list shows them.
+ * @typedef {{ id: string, round: string, feature: string, undoLimit: number | null,
+ *   first: number, count: number, index: number }} Section
+ * @type {ReadonlyArray<Readonly<Section>>}
+ */
+export const SECTIONS = Object.freeze(
+  PLAN_SECTIONS.reduce((list, { id, round, feature, undoLimit, levels }, index) => {
+    const first = list.length === 0 ? 1 : list.at(-1).first + list.at(-1).count;
+    list.push(Object.freeze({ id, round, feature, undoLimit, first, count: levels.length, index }));
+    return list;
+  }, [])
+);
+
+const SECTION_OF_LEVEL = SECTIONS.flatMap((section) => Array(section.count).fill(section));
+
+const POSITION_OF_CATALOG = new Map(
+  LEVEL_PLAN.flatMap((entry, index) => (entry.catalog === null ? [] : [[entry.catalog, index + 1]]))
+);
+
+/** The section a level is in. @returns {Readonly<Section>} */
+export function sectionOfLevel(level) {
+  return SECTION_OF_LEVEL[level - 1];
 }
 
 /**
- * The puzzle for a numbered level: its tubes and the board's rules. Seeds are derived from
- * the level number, so a level looks the same on every device and after every release.
+ * What a level's subtitle names it by: its stage, `master` for a level that mixes rules, or
+ * `giant` for the plain big boards.
+ */
+export function levelFeature(level) {
+  return LEVEL_PLAN[level - 1].feature;
+}
+
+/**
+ * How a level is dealt and played.
+ * @param {number} level 1 to LEVEL_COUNT
+ * @returns {Readonly<PuzzleSettings>}
+ */
+export function levelSettings(level) {
+  return LEVEL_PLAN[level - 1].settings;
+}
+
+/**
+ * Where a puzzle of the catalog (its number in the first releases) is now, or null for the few
+ * the plan left out. It carries the progress of a player over from the old order.
+ * @returns {number | null}
+ */
+export function levelOfCatalog(id) {
+  return POSITION_OF_CATALOG.get(id) ?? null;
+}
+
+/** What seeds the deal of a level: `level-<catalog number>`, or the key of a new level. */
+export function levelKey(level) {
+  return LEVEL_PLAN[level - 1].key;
+}
+
+/** The catalog number of a level, or null for the levels the catalog did not have. */
+export function catalogOfLevel(level) {
+  return LEVEL_PLAN[level - 1].catalog;
+}
+
+const BOARD_ORDER = Object.freeze(['limitedUndo', ...BOARD_RULES]);
+
+const FIRST_USED = (() => {
+  const seen = new Set();
+  return LEVEL_PLAN.map(({ settings }, index) => {
+    const news = specialRules(settings).filter((rule) => !seen.has(rule));
+    for (const rule of news) seen.add(rule);
+    // The undo limit is told again wherever a section changes it.
+    const section = SECTION_OF_LEVEL[index];
+    const before = SECTIONS[section.index - 1];
+    const changes =
+      section.first === index + 1 &&
+      section.undoLimit !== null &&
+      before !== undefined &&
+      before.undoLimit !== section.undoLimit;
+    if (changes && !news.includes('limitedUndo')) news.unshift('limitedUndo');
+    return Object.freeze(BOARD_ORDER.filter((rule) => news.includes(rule)));
+  });
+})();
+
+/**
+ * What a level is the first to bring, so the game can explain it there: every rule at the first
+ * level that has it, and the undo limit again where a section changes it.
+ * @returns {SpecialRule[]}
+ */
+export function rulesFirstUsedAt(level) {
+  return [...(FIRST_USED[level - 1] ?? [])];
+}
+
+/**
+ * The puzzle for a numbered level: its tubes and the board's rules. Seeds come from the puzzle's
+ * key, so a level looks the same on every device and after every release.
  * @returns {{ tubes: number[][], board: import('./rules.js').Board }}
  */
 export function createLevelPuzzle(level) {
-  return dealPuzzle(`level-${level}`, levelSettings(level), DEAL_TICKETS[level - 1] ?? null);
+  const { key, settings } = LEVEL_PLAN[level - 1];
+  return dealPuzzle(key, settings, DEAL_TICKETS[level - 1] ?? null);
 }
 
 /**
@@ -391,7 +620,17 @@ export function createLevelPuzzle(level) {
  * @returns {[number, number]}
  */
 export function findLevelDealTicket(level) {
-  return findDealTicket(`level-${level}`, levelSettings(level));
+  const { key, settings } = LEVEL_PLAN[level - 1];
+  return findDealTicket(key, settings);
+}
+
+/**
+ * A puzzle like a level, but new: the level's rules and colors, dealt from `seed`. It is what
+ * the player gets for more of a section they have solved.
+ * @returns {{ tubes: number[][], board: import('./rules.js').Board }}
+ */
+export function createPracticePuzzle(level, seed) {
+  return dealPuzzle(`practice-${level}-${seed}`, levelSettings(level));
 }
 
 /**
