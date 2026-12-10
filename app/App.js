@@ -431,6 +431,7 @@ export default function App() {
               colors={colors}
               onPickLevel={(level) => game()?.playLevel(level)}
               onPickDaily={() => game()?.playDaily()}
+              onPickPractice={(index) => game()?.playPractice(index)}
               onLeaderboard={dailyBoard.online ? openLeaderboard : null}
               onClose={() => game()?.closeLevels()}
             />

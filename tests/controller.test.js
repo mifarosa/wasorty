@@ -3,7 +3,15 @@ import { GameController, WATCH_AFTER_SOLVES } from '../src/app/controller.js';
 import { INITIAL_PROGRESS } from '../src/app/progress.js';
 import { tubeSizes } from '../src/game/generator.js';
 import { boardOf, withRandomFill, emptyPuzzle } from '../src/game/customPuzzle.js';
-import { createDailyPuzzle, createLevelPuzzle, levelSettings } from '../src/game/levels.js';
+import {
+  createDailyPuzzle,
+  createLevelPuzzle,
+  createPracticePuzzle,
+  LEVEL_COUNT,
+  levelOfCatalog,
+  levelSettings,
+  SECTIONS
+} from '../src/game/levels.js';
 import { createRandom } from '../src/game/random.js';
 import { HIDDEN } from '../src/game/rules.js';
 import { fewestMoves, solveShortest } from '../src/game/shortest.js';
@@ -28,12 +36,14 @@ function fakeRules() {
 }
 
 /** Works out the fewest moves at once, as the worker would in the background. */
-function findFewestMoves({ level, day, custom }) {
+function findFewestMoves({ level, day, custom, practice }) {
   const { tubes, board } = custom
     ? boardOf(custom)
-    : level !== undefined
-      ? createLevelPuzzle(level)
-      : createDailyPuzzle(day);
+    : practice
+      ? createPracticePuzzle(practice.level, practice.seed)
+      : level !== undefined
+        ? createLevelPuzzle(level)
+        : createDailyPuzzle(day);
   return Promise.resolve(fewestMoves(tubes, { board }));
 }
 
@@ -52,13 +62,16 @@ function fakeMenu() {
 
 const TODAY = new Date(2026, 9, 9, 12, 0);
 
+/** Where the plan puts a puzzle of the catalog (its number in the first releases). */
+const at = (catalog) => levelOfCatalog(catalog);
+/** The first level of a section of the plan. */
+const firstOf = (id) => SECTIONS.find((section) => section.id === id).first;
+
 /** What the scene is given for a level: the board and each tube's size. */
 const shownBoard = (level) => [
   createLevelPuzzle(level).tubes,
   expect.objectContaining({ sizes: tubeSizes(levelSettings(level)) })
 ];
-
-const range = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 
 describe('GameController', () => {
   let scene;
@@ -76,7 +89,8 @@ describe('GameController', () => {
       onFinished,
       getDailySummary,
       leaderboardOnline,
-      previewLevels
+      previewLevels,
+      random
     } = {}
   ) {
     const controller = new GameController({
@@ -95,6 +109,7 @@ describe('GameController', () => {
       getDailySummary,
       leaderboardOnline,
       previewLevels,
+      random,
       progress: { ...INITIAL_PROGRESS, ...progress },
       saveProgress: (value) => saved.push(value),
       now: clock
@@ -323,8 +338,9 @@ describe('GameController', () => {
   });
 
   it('earns a spare undo for the first three stars of a level with limited undo', async () => {
-    const controller = createController({ solved: 20, current: 16 });
-    await playSolution(controller, createLevelPuzzle(16), { shortest: true });
+    const level = firstOf('r2-oneWay');
+    const controller = createController({ solved: level + 4, current: level });
+    await playSolution(controller, createLevelPuzzle(level), { shortest: true });
     expect(lastWin()).toMatchObject({
       stars: 3,
       notes: ['+1 ekstra geri alma']
@@ -332,7 +348,7 @@ describe('GameController', () => {
     expect(saved.at(-1).spareUndos).toBe(1);
 
     controller.replay();
-    await playSolution(controller, createLevelPuzzle(16), { shortest: true });
+    await playSolution(controller, createLevelPuzzle(level), { shortest: true });
     expect(lastWin().notes).toEqual([]);
     expect(saved.at(-1).spareUndos).toBe(1);
   });
@@ -433,57 +449,77 @@ describe('GameController', () => {
     expect(log).toHaveLength(moves.length);
   });
 
-  it('announces the next stage after the last level of a stage', async () => {
+  it('announces the next section after the last level of a section, and more like it', async () => {
     const controller = createController({ solved: 14, current: 15 });
     await playSolution(controller, createLevelPuzzle(15));
 
-    expect(lastWin().notes).toContain('Yeni aşama açıldı: Tek Yönlü!');
+    expect(lastWin().notes).toEqual(
+      expect.arrayContaining([
+        'Kolay bitti! Benzerlerini seviye listesinden oynayabilirsin.',
+        'Yeni bölüm açıldı: Tur 1 · Tanışma · Tek Yönlü!'
+      ])
+    );
   });
 
   it('does not announce a stage again when an old level is replayed', async () => {
     const controller = createController({ solved: 20, current: 15 });
     await playSolution(controller, createLevelPuzzle(15));
 
-    expect(lastWin().notes.some((note) => note.startsWith('Yeni aşama'))).toBe(false);
+    expect(lastWin().notes.some((note) => note.startsWith('Yeni bölüm'))).toBe(false);
+    expect(lastWin().notes.some((note) => note.includes('Benzerlerini'))).toBe(false);
     expect(saved.at(-1)).toMatchObject({ solved: 20, current: 16 });
   });
 
-  it('opens the master levels after the last stage, and goes on after them', async () => {
-    const controller = createController({ solved: 319, current: 320 });
-    await playSolution(controller, createLevelPuzzle(320));
+  it('opens the mixed levels after the third round, and goes on after them', async () => {
+    const last = firstOf('masterEasy') - 1;
+    const controller = createController({ solved: last - 1, current: last });
+    await playSolution(controller, createLevelPuzzle(last));
 
     expect(lastWin()).toMatchObject({
-      notes: expect.arrayContaining(['Yeni aşama açıldı: Karışık!']),
+      notes: expect.arrayContaining(['Yeni bölüm açıldı: Büyük karma · Karışık · Kolay!']),
       continueLabel: 'Sonraki seviye'
     });
     controller.continueAfterWin();
     expect(lastRender()).toMatchObject({
-      title: 'Seviye 321',
+      title: `Seviye ${last + 1}`,
       subtitle: expect.stringMatching(/^Karışık · .+ · 0 hamle$/),
-      undoCount: '3'
+      undoCount: '4'
     });
   });
 
   it('ends the game at the last level, with a page of its own', async () => {
     const onFinished = vi.fn();
-    const controller = createController({ solved: 399, current: 400 }, { onFinished });
-    await playSolution(controller, createLevelPuzzle(400));
+    const controller = createController(
+      { solved: LEVEL_COUNT - 1, current: LEVEL_COUNT },
+      { onFinished }
+    );
+    await playSolution(controller, createLevelPuzzle(LEVEL_COUNT));
 
     expect(lastWin()).toMatchObject({ continueLabel: 'Bitir' });
-    expect(saved.at(-1)).toMatchObject({ solved: 400, current: 400 });
+    expect(saved.at(-1)).toMatchObject({ solved: LEVEL_COUNT, current: LEVEL_COUNT });
     controller.continueAfterWin();
     expect(onFinished).toHaveBeenCalledWith(
-      expect.objectContaining({ total: 400, maxStars: 1200, stars: expect.any(Number) })
+      expect.objectContaining({
+        total: LEVEL_COUNT,
+        maxStars: LEVEL_COUNT * 3,
+        stars: expect.any(Number)
+      })
     );
-    expect(lastRender().title).toBe('Seviye 400');
+    expect(lastRender().title).toBe(`Seviye ${LEVEL_COUNT}`);
 
     controller.showLevels();
-    expect(lastMenu().finished).toMatchObject({ title: 'Tamamlandı' });
+    expect(lastMenu().finished).toMatchObject({
+      title: 'Tamamlandı',
+      text: `${LEVEL_COUNT} seviyenin hepsini bitirdin`
+    });
   });
 
   it('shows no finish page before every level is solved', () => {
     const onFinished = vi.fn();
-    const controller = createController({ solved: 399, current: 400 }, { onFinished });
+    const controller = createController(
+      { solved: LEVEL_COUNT - 1, current: LEVEL_COUNT },
+      { onFinished }
+    );
     controller.showFinish();
     expect(onFinished).not.toHaveBeenCalled();
     controller.showLevels();
@@ -565,8 +601,9 @@ describe('GameController', () => {
   });
 
   it('changes the board at once on undoing water that sank under oil', async () => {
-    // A few moves into level 211 that end by pouring water under oil.
-    const { tubes, board } = createLevelPuzzle(259);
+    // A few moves into the first oil level that end by pouring water under oil.
+    const level = at(259);
+    const { tubes, board } = createLevelPuzzle(level);
     const sinks = (position, [from, to]) =>
       !board.isOil(position.tubes[from].at(-1)) && board.isOil(position.tubes[to].at(-1));
     const findPath = (position, depth) => {
@@ -582,7 +619,7 @@ describe('GameController', () => {
     };
     const path = findPath(board.start(tubes), 3);
     expect(path).not.toBeNull();
-    const controller = createController({ solved: 320, current: 259 });
+    const controller = createController({ solved: level, current: level });
     for (const [from, to] of path) {
       await controller.tapTube(from);
       await controller.tapTube(to);
@@ -728,31 +765,40 @@ describe('GameController', () => {
     expect(lastRender()).toMatchObject({ hintCount: '0' });
   });
 
-  it('lists the levels by stage, as solved, open or locked', () => {
+  it('lists the levels by section, in rounds, as solved, open or locked', () => {
     const controller = createController({ solved: 3, current: 2 });
     controller.showLevels();
+    const { chapters } = lastMenu();
 
-    expect(lastMenu().chapters.map((chapter) => chapter.name)).toEqual([
+    expect(chapters.map((chapter) => chapter.id)).toEqual(SECTIONS.map((section) => section.id));
+    expect(chapters.filter((chapter) => chapter.heading).map((chapter) => chapter.heading)).toEqual(
+      ['Başlangıç', 'Tur 1 · Tanışma', 'Tur 2 · Orta', 'Tur 3 · Zor', 'Büyük karma', 'Büyükler']
+    );
+    expect(chapters.slice(0, 4).map((chapter) => chapter.name)).toEqual([
       'Kolay',
       'Tek Yönlü',
       'Uzun Tüp',
-      'Gizli Renk',
-      'Çatlak Tüp',
-      'Kilitli Tüp',
-      'Yarım Tüp',
-      'Yağ',
-      'Karışık',
-      'Dev'
+      'Gizli Renk'
     ]);
-    expect(lastMenu().chapters[0]).toMatchObject({
+    expect(chapters[0]).toMatchObject({
+      feature: 'easy',
+      heading: 'Başlangıç',
       detail: 'Düz tüpler · sınırsız geri alma',
-      progress: '3/15'
+      progress: '3/15',
+      difficulty: 1,
+      practice: null
     });
-    expect(lastMenu().chapters[1]).toMatchObject({
-      detail: 'Tek yönlü tüp · 4 geri alma',
-      progress: '0/28'
+    expect(chapters[1]).toMatchObject({
+      feature: 'oneWay',
+      detail: 'Tek yönlü tüp · sınırsız geri alma',
+      progress: '0/5'
     });
-    expect(lastMenu().chapters[3].detail).toBe('Alttaki renkler gizli · 3 geri alma');
+    const hidden = chapters.find((chapter) => chapter.id === 'r2-hidden');
+    expect(hidden).toMatchObject({
+      heading: null,
+      detail: 'Alttaki renkler gizli · 5 geri alma',
+      difficulty: 2
+    });
     expect([1, 3, 4, 5].map((level) => tile(level).state)).toEqual([
       'solved',
       'solved',
@@ -764,26 +810,36 @@ describe('GameController', () => {
     expect(lastMenu().daily).toMatchObject({ solved: false, playing: false, action: 'Oyna' });
   });
 
-  it('shows all 40 master levels, and then the 40 giant ones, which end the list', () => {
+  it('ends the list with the mixed levels and the big boards of every stage', () => {
     const levelsOf = (chapter) => chapter.levels.map((tile) => tile.level);
-    const controller = createController({ solved: 3, current: 4 });
-    controller.showLevels();
-    const [master, giant] = lastMenu().chapters.slice(-2);
-    expect(levelsOf(master)).toEqual(range(321, 360));
+    createController({ solved: 3, current: 4 }).showLevels();
+    const { chapters } = lastMenu();
+    const names = chapters.slice(-11).map((chapter) => chapter.name);
+    expect(names).toEqual([
+      'Karışık · Kolay',
+      'Karışık · Orta',
+      'Karışık · Zor',
+      'Dev',
+      'Tek Yönlü',
+      'Uzun Tüp',
+      'Gizli Renk',
+      'Çatlak Tüp',
+      'Kilitli Tüp',
+      'Yarım Tüp',
+      'Yağ'
+    ]);
+    const master = chapters.at(-11);
     expect(master).toMatchObject({
-      detail: 'Her seviyede 3–4 karışık kural · 3 geri alma',
-      progress: '0/40'
+      detail: 'Her seviyede 3–4 karışık kural · 4 geri alma',
+      progress: '0/13'
     });
-    expect(levelsOf(giant)).toEqual(range(361, 400));
+    const giant = chapters.at(-8);
     expect(giant).toMatchObject({
       detail: '12–16 renkli dev tahtalar · 6 geri alma',
-      progress: '0/40'
+      progress: '0/10',
+      difficulty: 4
     });
-
-    createController({ solved: 335, current: 336 }).showLevels();
-    expect(lastMenu().chapters.at(-2).progress).toBe('15/40');
-    expect(tile(336).state).toBe('open');
-    expect(tile(337).state).toBe('locked');
+    expect(levelsOf(chapters.at(-1)).at(-1)).toBe(LEVEL_COUNT);
   });
 
   it('plays a level picked from the list', () => {
@@ -878,6 +934,88 @@ describe('GameController', () => {
     });
   });
 
+  describe('more of a solved section (practice)', () => {
+    /** A random that goes through the given numbers, again and again. */
+    const sequence = (...values) => {
+      let i = 0;
+      return () => values[i++ % values.length];
+    };
+
+    it('is offered once every level of a section is solved, at the end of the section', () => {
+      createController({ solved: 14, current: 15 }).showLevels();
+      expect(lastMenu().chapters[0].practice).toBeNull();
+
+      createController({ solved: 15, current: 16 }).showLevels();
+      expect(lastMenu().chapters[0].practice).toEqual({
+        index: 0,
+        label: 'Benzeri',
+        a11y: 'Kolay: benzer bir bulmaca oyna',
+        playing: false
+      });
+      expect(lastMenu().chapters[1].practice).toBeNull();
+    });
+
+    it('plays a new puzzle like a level of the section, and counts nothing', async () => {
+      const controller = createController(
+        { solved: 15, current: 16 },
+        { random: sequence(0.5, 0.25) }
+      );
+      controller.playPractice(0);
+
+      // The level in the middle of the section, dealt from a seed of its own.
+      const level = 1 + Math.floor(0.5 * 15);
+      const puzzle = createPracticePuzzle(level, Math.floor(0.25 * 2 ** 31));
+      expect(scene.showPuzzle).toHaveBeenLastCalledWith(
+        puzzle.tubes,
+        expect.objectContaining({ sizes: tubeSizes(levelSettings(level)) })
+      );
+      expect(lastRender()).toMatchObject({
+        title: 'Benzeri · Kolay',
+        subtitle: 'Kolay · 0 hamle',
+        tubeOffer: true
+      });
+      controller.showLevels();
+      expect(lastMenu().chapters[0].practice.playing).toBe(true);
+
+      saved.length = 0;
+      await playSolution(controller, puzzle);
+      expect(lastWin()).toMatchObject({
+        continueLabel: 'Bir tane daha',
+        attempts: null,
+        notes: [],
+        watch: false,
+        shareText: null
+      });
+      // No stars kept and no progress: nothing was saved.
+      expect(saved).toEqual([]);
+    });
+
+    it('goes on with one more of the same section, and leaves it for a level', () => {
+      const controller = createController(
+        { solved: 15, current: 16 },
+        { random: sequence(0.1, 0.2, 0.9, 0.7) }
+      );
+      controller.playPractice(0);
+      const first = scene.showPuzzle.mock.lastCall[0];
+      controller.continueAfterWin();
+      expect(scene.showPuzzle.mock.lastCall[0]).not.toEqual(first);
+      expect(lastRender().title).toBe('Benzeri · Kolay');
+
+      controller.playLevel(16);
+      expect(lastRender().title).toBe('Seviye 16');
+      expect(saved.at(-1)).toMatchObject({ solved: 15, current: 16 });
+    });
+
+    it('ignores a section that is not solved yet', () => {
+      const controller = createController({ solved: 15, current: 16 });
+      scene.showPuzzle.mockClear();
+      controller.playPractice(1);
+      controller.playPractice(SECTIONS.length);
+      expect(scene.showPuzzle).not.toHaveBeenCalled();
+      expect(lastRender().title).toBe('Seviye 16');
+    });
+  });
+
   describe('limited undo', () => {
     async function pourOnce(controller, level) {
       const [[from, to]] = solve(createLevelPuzzle(level).tubes, {
@@ -888,20 +1026,23 @@ describe('GameController', () => {
       return [from, to];
     }
 
-    it('lets a level take back as many moves as its stage allows, and a restart gives them back', async () => {
-      const controller = createController({ solved: 20, current: 16 });
+    // The first level of the third round, which allows four undos.
+    const level = firstOf('r3-oneWay');
+
+    it('lets a level take back as many moves as its section allows, and a restart gives them back', async () => {
+      const controller = createController({ solved: level + 4, current: level });
       expect(lastRender()).toMatchObject({
         undoCount: '4',
         undoLabel: 'Geri al: bu seviyede 4 hak'
       });
 
       for (let i = 0; i < 4; i++) {
-        await pourOnce(controller, 16);
+        await pourOnce(controller, level);
         controller.undo();
       }
       expect(lastRender()).toMatchObject({ undoCount: '0' });
 
-      await pourOnce(controller, 16);
+      await pourOnce(controller, level);
       expect(lastRender().canUndo).toBe(false);
       scene.pour.mockClear();
       controller.undo();
@@ -912,18 +1053,18 @@ describe('GameController', () => {
     });
 
     it('spends spare undos once the level runs out, and shows them on the button', async () => {
-      const controller = createController({ solved: 20, current: 16, spareUndos: 2 });
+      const controller = createController({ solved: level + 4, current: level, spareUndos: 2 });
       expect(lastRender()).toMatchObject({
         undoCount: '6',
         undoLabel: 'Geri al: bu seviyede 4 hak, 2 ekstra geri alma'
       });
       for (let i = 0; i < 4; i++) {
-        await pourOnce(controller, 16);
+        await pourOnce(controller, level);
         controller.undo();
       }
       expect(saved).toEqual([]);
 
-      await pourOnce(controller, 16);
+      await pourOnce(controller, level);
       expect(lastRender().canUndo).toBe(true);
       controller.undo();
       expect(saved.at(-1).spareUndos).toBe(1);
@@ -938,10 +1079,11 @@ describe('GameController', () => {
     it('explains the limit where it starts and where it tightens', () => {
       const undoRule = () =>
         rules.show.mock.lastCall[0].rules.find((rule) => rule.id === 'limitedUndo');
-      createController({ solved: 15, current: 16 });
-      expect(undoRule().text).toMatch(/^Bu aşamada her seviyede 4 geri alma hakkın var/);
-      createController({ solved: 76, current: 77 });
-      expect(undoRule().text).toMatch(/^Bu aşamada her seviyede 3 geri alma hakkın var/);
+      const round2 = firstOf('r2-oneWay');
+      createController({ solved: round2 - 1, current: round2 });
+      expect(undoRule().text).toMatch(/^Bu bölümde her seviyede 5 geri alma hakkın var/);
+      createController({ solved: level - 1, current: level });
+      expect(undoRule().text).toMatch(/^Bu bölümde her seviyede 4 geri alma hakkın var/);
     });
 
     it('leaves the easy stage and the daily puzzle without a limit, and spare undos aside', () => {
@@ -967,8 +1109,8 @@ describe('GameController', () => {
     it('shows the rules a level brings in, until it is solved', () => {
       createController({ solved: 15, current: 16 });
       expect(shownRules()).toMatchObject({
-        title: 'Yeni kurallar',
-        rules: [{ id: 'limitedUndo' }, { id: 'oneWayTube', name: 'Tek yönlü tüp' }]
+        title: 'Yeni kural',
+        rules: [{ id: 'oneWayTube', name: 'Tek yönlü tüp' }]
       });
 
       rules.show.mockClear();
@@ -979,13 +1121,14 @@ describe('GameController', () => {
     });
 
     it('shows every rule of the level, the stars and the last solutions from the info button', async () => {
+      const level = at(100);
       const controller = createController({
-        solved: 110,
-        current: 100,
+        solved: LEVEL_COUNT,
+        current: level,
         hints: 4,
         spareUndos: 1,
         records: {
-          100: {
+          [level]: {
             best: 2,
             attempts: [
               { moves: 40, stars: 1 },
@@ -997,11 +1140,11 @@ describe('GameController', () => {
       await Promise.resolve();
       controller.showInfo();
 
-      const fewest = fewestMoves(createLevelPuzzle(100).tubes, {
-        board: createLevelPuzzle(100).board
+      const fewest = fewestMoves(createLevelPuzzle(level).tubes, {
+        board: createLevelPuzzle(level).board
       }).moves;
       expect(shownRules()).toMatchObject({
-        title: 'Seviye 100',
+        title: `Seviye ${level}`,
         info: true,
         rules: ['basics', 'limitedUndo', 'oneWayTube', 'tallTubes', 'hiddenColors'].map((id) => ({
           id
@@ -1013,7 +1156,7 @@ describe('GameController', () => {
           { stars: 0, text: `${fewest + 6} hamleden fazla` }
         ],
         supplies: [
-          'Bu seviyede 3 geri alma hakkından 3 tanesi kaldı.',
+          'Bu seviyede 4 geri alma hakkından 4 tanesi kaldı.',
           expect.stringMatching(/^1 ekstra geri alman var \(en fazla 5 birikir\)\./),
           expect.stringMatching(/^4 ipucun var\./)
         ],
@@ -1034,7 +1177,7 @@ describe('GameController', () => {
 
   describe('half tubes', () => {
     it('gives the scene a short tube and explains it', () => {
-      createController({ solved: 201, current: 202 });
+      createController({ solved: at(202) - 1, current: at(202) });
 
       const [, { sizes }] = scene.showPuzzle.mock.lastCall;
       expect(sizes.at(-1)).toBe(2);
@@ -1052,11 +1195,11 @@ describe('GameController', () => {
 
   describe('hidden colors and tall tubes', () => {
     it('shows only the top colors on a hidden-color level', () => {
-      createController({ solved: 85, current: 77 });
+      createController({ solved: LEVEL_COUNT, current: at(77) });
 
       const [shown, options] = scene.showPuzzle.mock.lastCall;
-      const real = createLevelPuzzle(77).tubes;
-      expect(options).toMatchObject({ sizes: tubeSizes(levelSettings(77)) });
+      const real = createLevelPuzzle(at(77)).tubes;
+      expect(options).toMatchObject({ sizes: tubeSizes(levelSettings(at(77))) });
       shown.forEach((tube, i) => {
         expect(tube.length).toBe(real[i].length);
         if (tube.length > 0) expect(tube.at(-1)).toBe(real[i].at(-1));
@@ -1066,29 +1209,29 @@ describe('GameController', () => {
     });
 
     it('gives a tall-tube level its capacity', () => {
-      createController({ solved: 85, current: 44 });
+      createController({ solved: LEVEL_COUNT, current: at(44) });
 
-      expect(scene.showPuzzle).toHaveBeenLastCalledWith(...shownBoard(44));
+      expect(scene.showPuzzle).toHaveBeenLastCalledWith(...shownBoard(at(44)));
       expect(scene.showPuzzle.mock.lastCall[1].sizes[0]).toBe(5);
       expect(lastRender().subtitle).toBe('Uzun Tüp · 0 hamle');
     });
 
     it('names the earlier rules a level mixes in after its stage', () => {
-      createController({ solved: 110, current: 53 });
+      createController({ solved: LEVEL_COUNT, current: at(53) });
       expect(lastRender().subtitle).toBe('Uzun Tüp · Tek yönlü · 0 hamle');
-      createController({ solved: 110, current: 100 });
+      createController({ solved: LEVEL_COUNT, current: at(100) });
       expect(lastRender().subtitle).toBe('Gizli Renk · Tek yönlü · Uzun tüp · 0 hamle');
       // Past two, the subtitle only counts them; the info button lists them.
-      createController({ solved: 335, current: 330 });
+      createController({ solved: LEVEL_COUNT, current: at(330) });
       expect(lastRender().subtitle).toBe('Karışık · 4 kural · 0 hamle');
     });
 
     it('explains a rule at the first level of its stage, and only there', () => {
-      createController({ solved: 76, current: 77 });
+      createController({ solved: at(77) - 1, current: at(77) });
       expect(rules.show.mock.lastCall[0].rules.map((rule) => rule.id)).toContain('hiddenColors');
 
       rules.show.mockClear();
-      createController({ solved: 77, current: 78 });
+      createController({ solved: at(77), current: at(77) + 1 });
       expect(rules.show).not.toHaveBeenCalled();
     });
 
@@ -1136,7 +1279,8 @@ describe('GameController', () => {
 
   describe('special tubes', () => {
     it('tells the scene which tubes are one-way, cracked and locked, and which colors are oil', () => {
-      for (const level of [16, 107, 152, 259]) createController({ solved: 320, current: level });
+      for (const id of [16, 107, 152, 259])
+        createController({ solved: LEVEL_COUNT, current: at(id) });
       const calls = scene.showPuzzle.mock.calls.slice(-4).map(([, options]) => options);
 
       expect(calls[0].kinds.some((kind) => kind.oneWay)).toBe(true);
@@ -1152,17 +1296,18 @@ describe('GameController', () => {
         152: 'Kilitli Tüp · 0 hamle',
         259: 'Yağ · 0 hamle'
       };
-      for (const [level, subtitle] of Object.entries(subtitles)) {
+      for (const [id, subtitle] of Object.entries(subtitles)) {
+        const level = at(Number(id));
         rules.show.mockClear();
-        createController({ solved: Number(level) - 1, current: Number(level) });
+        createController({ solved: level - 1, current: level });
         expect(lastRender().subtitle).toBe(subtitle);
         expect(rules.show).toHaveBeenCalledOnce();
       }
     });
 
     it('melts the lock only once the opening pour has landed', async () => {
-      const controller = createController({ solved: 320, current: 152 });
-      const { tubes, board } = createLevelPuzzle(152);
+      const controller = createController({ solved: LEVEL_COUNT, current: at(152) });
+      const { tubes, board } = createLevelPuzzle(at(152));
       const locked = [...board.locks.keys()][0];
       const showsLocked = () => scene.showTubeStates.mock.lastCall[0][locked].locked;
 

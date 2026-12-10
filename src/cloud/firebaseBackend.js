@@ -1,4 +1,10 @@
+import { docFromCatalog } from '../app/cloudProgress.js';
+
 const REDIRECT_KEY = 'suloop:signin-redirect';
+/** The progress of an account, levels in the order of the plan (see levels.js). */
+const PROGRESS = 'progress2';
+/** The progress of the first releases, levels in the order of the catalog; read to carry it over. */
+const CATALOG_PROGRESS = 'progress';
 
 function browserStorage() {
   try {
@@ -78,13 +84,24 @@ export function createFirebaseBackend({ load, storage = browserStorage() }) {
       });
     },
 
-    /** Reads the progress document, lets `update` make the new one, and writes it. */
+    /**
+     * Reads the progress document, lets `update` make the new one, and writes it. The document is
+     * progress2/{uid}, in the order of the plan; an account that only has the one of the first
+     * releases (progress/{uid}, in the order of the catalog) starts from that one, carried over.
+     * The old document is left as it is, for the versions of the app that still read it.
+     */
     async updateProgress(uid, update) {
       const { db, store } = await load();
-      const ref = store.doc(db, 'progress', uid);
+      const ref = store.doc(db, PROGRESS, uid);
+      const oldRef = store.doc(db, CATALOG_PROGRESS, uid);
       await store.runTransaction(db, async (transaction) => {
         const snapshot = await transaction.get(ref);
-        const doc = update(snapshot.exists() ? snapshot.data() : null);
+        let current = snapshot.exists() ? snapshot.data() : null;
+        if (current === null) {
+          const old = await transaction.get(oldRef);
+          if (old.exists()) current = docFromCatalog(old.data());
+        }
+        const doc = update(current);
         transaction.set(ref, { ...doc, updatedAt: store.serverTimestamp() });
       });
     },
@@ -94,7 +111,8 @@ export function createFirebaseBackend({ load, storage = browserStorage() }) {
       const { db, store } = await load();
       const profile = await this.readProfile(uid);
       const batch = store.writeBatch(db);
-      batch.delete(store.doc(db, 'progress', uid));
+      batch.delete(store.doc(db, PROGRESS, uid));
+      batch.delete(store.doc(db, CATALOG_PROGRESS, uid));
       batch.delete(store.doc(db, 'profiles', uid));
       if (profile) batch.delete(store.doc(db, 'usernames', profile.username.toLowerCase()));
       await batch.commit();

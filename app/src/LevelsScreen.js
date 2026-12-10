@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } fr
 import { words } from './appTexts.js';
 import { CHAPTER_COLORS } from './theme.js';
 import { Icon } from './Icon.js';
+import { caps } from './caps.js';
 import { Button, Sheet, Stars, useTap } from './ui.js';
 
 const COLUMNS = 6;
@@ -15,7 +16,10 @@ const FILL_BY_STARS = [0.2, 0.38, 0.68, 1];
  * a test tube on a shelf, every chapter a rack in the color of its liquid. A solved level is
  * filled with that liquid, as high as the stars it earned, and sealed with a cap when it has all
  * three, like the tubes of the board; an open one is empty; the one being played is lifted;
- * a locked one is drawn with a dashed line and shut.
+ * a locked one is drawn with a dashed line and shut. A chapter the player has solved all of ends
+ * with one more tube, with a shuffle sign in it: more puzzles like its levels (practice).
+ *
+ * The chapters come in rounds; a round starts with a heading of its own.
  *
  * It shows what the game hands it (see LevelMenuModel in src/app/levelMenu.js) and reports the
  * pick.
@@ -25,6 +29,7 @@ export function LevelsScreen({
   colors,
   onPickLevel,
   onPickDaily,
+  onPickPractice = () => {},
   onLeaderboard = null,
   onClose
 }) {
@@ -33,7 +38,9 @@ export function LevelsScreen({
   const cell = Math.floor((width - SIDE * 2) / COLUMNS);
   // An accordion: the chapter being played is open, the rest are shut until tapped. Shut
   // chapters draw no tubes, which also keeps the list light (400 tubes at once stuttered).
-  const playing = model.chapters.find((chapter) => chapter.levels.some((level) => level.playing));
+  const playing = model.chapters.find(
+    (chapter) => chapter.practice?.playing || chapter.levels.some((level) => level.playing)
+  );
   const [open, setOpen] = useState(playing?.id ?? model.chapters[0]?.id ?? null);
 
   const pickLevel = useCallback(
@@ -42,6 +49,13 @@ export function LevelsScreen({
       onPickLevel(level);
     },
     [tap, onPickLevel]
+  );
+  const pickPractice = useCallback(
+    (index) => {
+      tap();
+      onPickPractice(index);
+    },
+    [tap, onPickPractice]
   );
 
   return (
@@ -59,18 +73,25 @@ export function LevelsScreen({
           <Button label={words.leaderboard} onPress={onLeaderboard} colors={colors} />
         ) : null}
         {model.chapters.map((chapter) => (
-          <Rack
-            key={chapter.id}
-            chapter={chapter}
-            colors={colors}
-            cell={cell}
-            expanded={open === chapter.id}
-            onToggle={() => {
-              tap();
-              setOpen((current) => (current === chapter.id ? null : chapter.id));
-            }}
-            onPickLevel={pickLevel}
-          />
+          <View key={chapter.id} style={{ gap: 10 }}>
+            {chapter.heading ? (
+              <Text style={[styles.heading, { color: colors.accent }]}>
+                {caps(chapter.heading)}
+              </Text>
+            ) : null}
+            <Rack
+              chapter={chapter}
+              colors={colors}
+              cell={cell}
+              expanded={open === chapter.id}
+              onToggle={() => {
+                tap();
+                setOpen((current) => (current === chapter.id ? null : chapter.id));
+              }}
+              onPickLevel={pickLevel}
+              onPickPractice={pickPractice}
+            />
+          </View>
         ))}
       </ScrollView>
     </Sheet>
@@ -108,11 +129,21 @@ function DailyTicket({ daily, colors, onPress }) {
 }
 
 /** A chapter: its name and progress, then its levels as tubes, six to a shelf. */
-const Rack = memo(function Rack({ chapter, colors, cell, expanded, onToggle, onPickLevel }) {
-  const color = CHAPTER_COLORS[chapter.id] ?? colors.accent;
+const Rack = memo(function Rack({
+  chapter,
+  colors,
+  cell,
+  expanded,
+  onToggle,
+  onPickLevel,
+  onPickPractice
+}) {
+  const color = CHAPTER_COLORS[chapter.feature ?? chapter.id] ?? colors.accent;
+  // The levels, then the tube of practice when the chapter offers it.
+  const items = chapter.practice ? [...chapter.levels, chapter.practice] : chapter.levels;
   const rows = [];
-  for (let i = 0; i < chapter.levels.length; i += COLUMNS) {
-    rows.push(chapter.levels.slice(i, i + COLUMNS));
+  for (let i = 0; i < items.length; i += COLUMNS) {
+    rows.push(items.slice(i, i + COLUMNS));
   }
   return (
     <View style={{ gap: 6 }}>
@@ -147,16 +178,27 @@ const Rack = memo(function Rack({ chapter, colors, cell, expanded, onToggle, onP
       ) : null}
       {(expanded ? rows : []).map((row, index) => (
         <View key={index} style={{ flexDirection: 'row', marginBottom: 6 }}>
-          {row.map((level) => (
-            <Tube
-              key={level.level}
-              level={level}
-              color={color}
-              colors={colors}
-              cell={cell}
-              onPress={() => onPickLevel(level.level)}
-            />
-          ))}
+          {row.map((item) =>
+            item === chapter.practice ? (
+              <PracticeTube
+                key="practice"
+                practice={item}
+                color={color}
+                colors={colors}
+                cell={cell}
+                onPress={() => onPickPractice(item.index)}
+              />
+            ) : (
+              <Tube
+                key={item.level}
+                level={item}
+                color={color}
+                colors={colors}
+                cell={cell}
+                onPress={() => onPickLevel(item.level)}
+              />
+            )
+          )}
         </View>
       ))}
     </View>
@@ -239,7 +281,54 @@ function Tube({ level, color, colors, cell, onPress }) {
   );
 }
 
+/**
+ * More like the levels of a solved chapter: a tube of the chapter's color with a shuffle sign in
+ * it, a new puzzle every time it is played.
+ */
+function PracticeTube({ practice, color, colors, cell, onPress }) {
+  const width = Math.round(cell * 0.56);
+  const height = Math.round(cell * 1.0);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={practice.a11y}
+      style={{ width: cell, alignItems: 'center' }}
+    >
+      <View style={{ height: height + 12, justifyContent: 'flex-end', alignItems: 'center' }}>
+        <View
+          style={{
+            width,
+            height,
+            borderWidth: 2,
+            borderColor: color,
+            borderTopLeftRadius: 4,
+            borderTopRightRadius: 4,
+            borderBottomLeftRadius: width / 2,
+            borderBottomRightRadius: width / 2,
+            backgroundColor: `${color}33`,
+            alignItems: 'center',
+            justifyContent: 'center',
+            transform: [{ translateY: practice.playing ? -7 : 0 }]
+          }}
+        >
+          <Icon name="shuffle-variant" size={18} color={color} />
+        </View>
+      </View>
+      <View style={[styles.shelf, { backgroundColor: colors.line }]} />
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={{ marginTop: 4, fontSize: 12, fontWeight: '800', color }}
+      >
+        {practice.label}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  heading: { fontSize: 13, fontWeight: '800', letterSpacing: 0.6, marginTop: 6 },
   ticket: {
     flexDirection: 'row',
     alignItems: 'center',

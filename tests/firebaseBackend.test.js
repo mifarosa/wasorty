@@ -147,11 +147,11 @@ describe('the profile and the username', () => {
 
 describe('progress', () => {
   it('lets the update make the new document from the old one and stamps the time', async () => {
-    const { backend, calls } = make({ docs: { 'progress/u1': { solved: 3 } } });
+    const { backend, calls } = make({ docs: { 'progress2/u1': { solved: 3 } } });
     const update = vi.fn((doc) => ({ ...doc, solved: 4 }));
     await backend.updateProgress('u1', update);
     expect(update).toHaveBeenCalledWith({ solved: 3 });
-    expect(calls).toEqual([['set', 'progress/u1', { solved: 4, updatedAt: 'SERVER_TIME' }]]);
+    expect(calls).toEqual([['set', 'progress2/u1', { solved: 4, updatedAt: 'SERVER_TIME' }]]);
   });
 
   it('starts from nothing for a new player', async () => {
@@ -160,6 +160,27 @@ describe('progress', () => {
     await backend.updateProgress('u1', update);
     expect(update).toHaveBeenCalledWith(null);
   });
+
+  it('carries over the document of the first releases, and leaves it as it is', async () => {
+    // Solved up to the twentieth puzzle of the catalog, three stars on its first.
+    const old = {
+      solved: 20,
+      current: 21,
+      hints: 4,
+      spareUndos: 1,
+      records: { 1: { best: 3, attempts: [{ moves: 9, stars: 3 }] } },
+      dailyDone: null,
+      daily: {}
+    };
+    const { backend, calls } = make({ docs: { 'progress/u1': old } });
+    const update = vi.fn((doc) => doc);
+    await backend.updateProgress('u1', update);
+    const carried = update.mock.calls[0][0];
+    expect(carried).toMatchObject({ solved: 20, current: 21, hints: 4, spareUndos: 1 });
+    expect(carried.records[1].best).toBe(3);
+    // Only the new document is written.
+    expect(calls.map(([kind, path]) => [kind, path])).toEqual([['set', 'progress2/u1']]);
+  });
 });
 
 describe('deleting the account', () => {
@@ -167,6 +188,7 @@ describe('deleting the account', () => {
     const { backend, calls } = make({ docs: { 'profiles/u1': { username: 'Farosa' } } });
     await backend.deleteAccount('u1');
     expect(calls).toEqual([
+      ['delete', 'progress2/u1'],
       ['delete', 'progress/u1'],
       ['delete', 'profiles/u1'],
       ['delete', 'usernames/farosa'],
@@ -179,6 +201,7 @@ describe('deleting the account', () => {
     const { backend, calls } = make();
     await backend.deleteAccount('u1');
     expect(calls).toEqual([
+      ['delete', 'progress2/u1'],
       ['delete', 'progress/u1'],
       ['delete', 'profiles/u1'],
       ['commit'],

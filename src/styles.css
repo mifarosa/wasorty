@@ -630,6 +630,37 @@ button.icon {
   font-size: 0.8rem;
 }
 
+/* More like the levels of a solved section: a glass of the chapter's color with a shuffle sign. */
+.level-tile.practice {
+  display: grid;
+  place-content: center;
+  gap: 2px;
+  border: 2px solid var(--difficulty);
+  background: color-mix(in srgb, var(--difficulty) 22%, transparent);
+  color: var(--difficulty);
+  font-family: inherit;
+}
+
+.practice-sign {
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.practice-label {
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+/* A round of sections in the level list starts with its name (over the size of .card h2). */
+.level-menu-body .round-heading {
+  margin: 14px 0 -4px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
 /* The padlock of a locked level. */
 .level-tile > svg {
   position: absolute;

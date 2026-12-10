@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Board, HIDDEN } from '../src/game/rules.js';
-import { createLevelPuzzle } from '../src/game/levels.js';
+import { createLevelPuzzle, levelOfCatalog } from '../src/game/levels.js';
 import { createRandom } from '../src/game/random.js';
 import { GameSession } from '../src/game/session.js';
 
@@ -276,7 +276,8 @@ describe('undo on boards with every kind of tube', () => {
     complete: session.tubes.map((tube) => session.board.isComplete(tube))
   });
 
-  it.each([130, 150, 180, 200, 240, 263, 270])(
+  // Puzzles of the catalog with every kind of tube, where the plan puts them now.
+  it.each([130, 150, 180, 200, 240, 263, 270].map(levelOfCatalog))(
     'brings level %i back exactly, move by move',
     (level) => {
       const { tubes, board } = createLevelPuzzle(level);

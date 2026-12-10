@@ -1,4 +1,4 @@
-import { LEVEL_COUNT } from '../src/game/levels.js';
+import { LEVEL_COUNT, levelOfCatalog, SECTIONS } from '../src/game/levels.js';
 import { describe, expect, it } from 'vitest';
 import { localDateKey } from '../src/app/calendar.js';
 import { INITIAL_HINTS } from '../src/app/economy.js';
@@ -7,6 +7,7 @@ import {
   lastOpenLevel,
   loadProgress,
   normalizeProgress,
+  progressFromCatalog,
   saveProgress
 } from '../src/app/progress.js';
 
@@ -154,7 +155,7 @@ describe('loadProgress and saveProgress', () => {
     const storage = memoryStorage();
     expect(loadProgress(storage)).toEqual(INITIAL_PROGRESS);
 
-    storage.setItem('suloop:progress:v1', '{not json');
+    storage.setItem('suloop:progress:v2', '{not json');
     expect(loadProgress(storage)).toEqual(INITIAL_PROGRESS);
   });
 
@@ -170,6 +171,48 @@ describe('loadProgress and saveProgress', () => {
     expect(loadProgress(null)).toEqual(INITIAL_PROGRESS);
     expect(loadProgress(broken)).toEqual(INITIAL_PROGRESS);
     expect(() => saveProgress(INITIAL_PROGRESS, broken)).not.toThrow();
+  });
+});
+
+describe('progress from the first releases', () => {
+  it('is carried over once from where the first releases kept it, then saved anew', () => {
+    const storage = memoryStorage();
+    storage.setItem(
+      'suloop:progress:v1',
+      JSON.stringify({ mode: 'level', solved: 20, current: 21, hints: 7, records: {} })
+    );
+    const progress = loadProgress(storage);
+    expect(progress).toMatchObject({ solved: 20, current: 21, hints: 7 });
+    saveProgress({ ...progress, hints: 1 }, storage);
+    expect(loadProgress(storage).hints).toBe(1);
+    expect(JSON.parse(storage.getItem('suloop:progress:v1')).hints).toBe(7);
+  });
+
+  it('keeps the stars of every puzzle where the plan puts it now', () => {
+    const progress = progressFromCatalog({
+      solved: 330,
+      current: 331,
+      records: { 44: { best: 2, attempts: [] }, 321: { best: 3, attempts: [] } }
+    });
+    expect(progress.records[levelOfCatalog(44)].best).toBe(2);
+    expect(progress.records[levelOfCatalog(321)].best).toBe(3);
+    expect(Object.keys(progress.records)).toHaveLength(2);
+  });
+
+  it('takes the player as far as the puzzles they solved reach without a gap', () => {
+    // The start and the one-way levels of round one were the first twenty of the catalog.
+    expect(progressFromCatalog({ solved: 20, current: 21 })).toMatchObject({
+      solved: 20,
+      current: 21
+    });
+    // With catalog 44 to 50 solved too, round one reaches through the tall tubes (catalog 44 to
+    // 48); the levels that mix them come after, and are left to play.
+    const tall = SECTIONS.find((section) => section.id === 'r1-tall');
+    expect(progressFromCatalog({ solved: 50, current: 51 }).solved).toBe(tall.first + 4);
+    // A player who solved the whole catalog has every level up to the last puzzle they had.
+    const all = progressFromCatalog({ solved: 400, current: 400 });
+    expect(all.solved).toBe(LEVEL_COUNT);
+    expect(progressFromCatalog({ solved: 0, current: 1 })).toMatchObject({ solved: 0, current: 1 });
   });
 });
 

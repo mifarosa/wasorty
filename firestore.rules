@@ -39,7 +39,33 @@ service cloud.firestore {
       allow delete: if isOwner(uid);
     }
 
-    // A player's progress: only they can see or change it.
+    // A player's progress, levels in the order of the plan (the version 1.0.1 of the app and
+    // later, and the website): only they can see or change it.
+    match /progress2/{uid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(
+          ['solved', 'current', 'hints', 'spareUndos', 'records', 'dailyDone', 'daily', 'updatedAt'])
+        && request.resource.data.solved is int
+        && request.resource.data.solved >= 0
+        && request.resource.data.solved <= 452
+        && request.resource.data.current is int
+        && request.resource.data.current >= 1
+        && request.resource.data.hints is int
+        && request.resource.data.hints >= 0
+        && request.resource.data.hints <= 1000000
+        && request.resource.data.spareUndos is int
+        && request.resource.data.spareUndos >= 0
+        && request.resource.data.spareUndos <= 50
+        && request.resource.data.records is map
+        && (request.resource.data.dailyDone == null || request.resource.data.dailyDone is string)
+        && request.resource.data.daily is map
+        && request.resource.data.daily.size() <= 60
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // A player's progress as the first releases keep it, levels in the order of the catalog;
+    // the later versions read it once to carry the player over.
     match /progress/{uid} {
       allow read, delete: if isOwner(uid);
       allow create, update: if isOwner(uid)

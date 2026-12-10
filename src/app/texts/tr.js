@@ -26,6 +26,20 @@ const stageRules = {
   master: 'Her seviyede 3–4 karışık kural',
   giant: '12–16 renkli dev tahtalar'
 };
+/** The sections of the mixed levels, which share a stage name (see sectionName). */
+const sectionNames = {
+  masterEasy: 'Karışık · Kolay',
+  masterMid: 'Karışık · Orta',
+  masterHard: 'Karışık · Zor'
+};
+const roundNames = {
+  start: 'Başlangıç',
+  r1: 'Tur 1 · Tanışma',
+  r2: 'Tur 2 · Orta',
+  r3: 'Tur 3 · Zor',
+  master: 'Büyük karma',
+  big: 'Büyükler'
+};
 const moves = (count) => `${count} hamle`;
 /** Seconds as m:ss, or h:mm:ss past an hour. */
 const duration = (seconds) => {
@@ -62,7 +76,7 @@ const ruleTexts = {
     'aynı rengin üstüne dökülebilir. Tek renkle dolan tüpün kapağı kapanır; hepsi kapanınca ' +
     'ya da boş kalınca kazanırsın.',
   limitedUndo: ({ undoLimit }) =>
-    `Bu aşamada her seviyede ${undoLimit} geri alma hakkın var; baştan başlayınca yenilenir. ` +
+    `Bu bölümde her seviyede ${undoLimit} geri alma hakkın var; baştan başlayınca yenilenir. ` +
     'Hakların bitince kazandığın ekstra geri almalar kullanılır.',
   hiddenColors: () => 'Alttaki renkler gizli; üstündekiler döküldükçe görünür.',
   tallTubes: ({ capacity }) =>
@@ -82,6 +96,10 @@ export const tr = {
     `Günün bulmacası · ${dayAndMonth.format(date)}${solved ? ' ✓' : ''}`,
   moves,
   stageName: (stageId) => stageNames[stageId],
+  /** A section of the level list: its stage, or for the mixed ones which of them. */
+  sectionName: (sectionId, stageId) => sectionNames[sectionId] ?? stageNames[stageId],
+  /** The heading of a round of sections in the level list. */
+  roundName: (roundId) => roundNames[roundId],
   /** The stage, then the rules the level adds; past two, just how many (the info has them). */
   levelSubtitle: (stageId, rules, moveCount) => {
     const tags = rules.filter((rule) => rule in ruleTags).map((rule) => ruleTags[rule]);
@@ -152,7 +170,13 @@ export const tr = {
   starsLabel: (stars) => `3 yıldızdan ${stars}`,
   yourMoves: 'Hamlen',
   fewestMoves: (proven) => (proven ? 'En az' : 'En kısa bulunan'),
-  stageOpened: (stageId) => `Yeni aşama açıldı: ${stageNames[stageId]}!`,
+  stageOpened: (round, name) => `Yeni bölüm açıldı: ${round} · ${name}!`,
+  // More of a solved section (practice): a new puzzle like its levels, that counts for nothing.
+  practiceUnlocked: (name) => `${name} bitti! Benzerlerini seviye listesinden oynayabilirsin.`,
+  practiceTile: 'Benzeri',
+  practiceTileLabel: (name) => `${name}: benzer bir bulmaca oyna`,
+  practiceTitle: (name) => `Benzeri · ${name}`,
+  practiceNext: 'Bir tane daha',
   earnedUndo: '+1 ekstra geri alma',
   newsDailyRules:
     'Yenilik: günün bulmacasında artık özel kurallar da var. Bugünün bulmacası da değişti, eski sonuçların duruyor.',
@@ -242,7 +266,8 @@ export const tr = {
   // The end of the game
   coffee: '☕ Bana bir kahve ısmarla',
   finishGame: 'Bitir',
-  shareFinishText: (stars, max) => `Wasorty · 300 seviyenin hepsini bitirdim! ⭐ ${stars}/${max}`,
+  shareFinishText: (stars, max) =>
+    `Wasorty · ${max / 3} seviyenin hepsini bitirdim! ⭐ ${stars}/${max}`,
   finishTitle: 'Başardın!',
   finishText: (total) => `${total} seviyenin hepsini bitirdin.`,
   finishStars: 'Yıldız',
@@ -250,7 +275,7 @@ export const tr = {
   finishShare: 'Paylaş',
   finishLevels: 'Seviyeler',
   finishedCardTitle: 'Tamamlandı',
-  finishedCardText: '300 seviyenin hepsini bitirdin',
+  finishedCardText: (count) => `${count} seviyenin hepsini bitirdin`,
   finishedCardAction: 'Aç',
 
   // Sharing a result

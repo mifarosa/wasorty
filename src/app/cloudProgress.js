@@ -1,6 +1,6 @@
 import { ATTEMPTS_KEPT } from './economy.js';
 import { DAYS_KEPT, RESULT_VERSION, isCurrentResult } from './dailyResults.js';
-import { normalizeProgress } from './progress.js';
+import { normalizeProgress, progressFromCatalog } from './progress.js';
 import { MAX_STARS } from '../game/stars.js';
 
 /**
@@ -52,6 +52,18 @@ export function docToState(doc) {
   if (!doc || typeof doc !== 'object') return null;
   const progress = { ...normalizeProgress({ ...doc, mode: 'level' }), mode: 'level' };
   return { progress, daily: cleanDaily(doc.daily) };
+}
+
+/**
+ * A document the account kept in the order of the catalog (the first releases), in the order of
+ * the plan (see progressFromCatalog).
+ * @returns {object | null}
+ */
+export function docFromCatalog(doc) {
+  const state = docToState(doc);
+  if (!state) return null;
+  const progress = { ...progressFromCatalog({ ...doc, mode: 'level' }), mode: 'level' };
+  return stateToDoc({ progress, daily: state.daily });
 }
 
 function cleanDaily(saved) {

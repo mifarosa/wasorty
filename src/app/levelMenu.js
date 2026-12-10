@@ -14,6 +14,8 @@
  *   the finish page, once every level is solved
  * @property {Array<{
  *   id: string,
+ *   feature: string,
+ *   heading: string | null,
  *   name: string,
  *   detail: string,
  *   progress: string,
@@ -24,8 +26,10 @@
  *     stars: number,
  *     playing: boolean,
  *     label: string
- *   }>
- * }>} chapters
+ *   }>,
+ *   practice: { index: number, label: string, a11y: string, playing: boolean } | null
+ * }>} chapters the sections of the levels; `feature` colors one, a `heading` starts a round,
+ *   and `practice` is the tile for more like the levels of a solved one
  */
 
 import { Overlay } from './overlay.js';
@@ -44,6 +48,7 @@ export class LevelMenu {
   #actions = {
     onPickLevel: () => {},
     onPickDaily: () => {},
+    onPickPractice: () => {},
     onLeaderboard: () => {},
     onEditor: () => {},
     onFinished: () => {},
@@ -67,6 +72,7 @@ export class LevelMenu {
    * @param {object} actions
    * @param {(level: number) => void} actions.onPickLevel
    * @param {() => void} actions.onPickDaily
+   * @param {(section: number) => void} actions.onPickPractice more like the levels of a section
    * @param {() => void} actions.onLeaderboard opens the daily leaderboard
    * @param {() => void} actions.onEditor opens the puzzle editor
    * @param {() => void} actions.onFinished opens the page for finishing the game
@@ -82,7 +88,10 @@ export class LevelMenu {
       ...(model.finished ? [finishedCard(model.finished)] : []),
       dailyCard(model.daily),
       editorCard(model.editor),
-      ...model.chapters.map(chapterSection)
+      ...model.chapters.flatMap((chapter) => [
+        ...(chapter.heading ? [element('h2', 'round-heading', chapter.heading)] : []),
+        chapterSection(chapter)
+      ])
     );
 
     const playing = this.#body.querySelector('[aria-current="true"]') ?? this.#closeButton;
@@ -101,7 +110,9 @@ export class LevelMenu {
     if (button.dataset.daily !== undefined) this.#actions.onPickDaily();
     else if (button.dataset.editor !== undefined) this.#actions.onEditor();
     else if (button.dataset.finished !== undefined) this.#actions.onFinished();
-    else this.#actions.onPickLevel(Number(button.dataset.level));
+    else if (button.dataset.practice !== undefined) {
+      this.#actions.onPickPractice(Number(button.dataset.practice));
+    } else this.#actions.onPickLevel(Number(button.dataset.level));
   }
 }
 
@@ -144,9 +155,11 @@ function finishedCard({ title, text, action }) {
   return card;
 }
 
-function chapterSection({ id, name, detail, progress, difficulty, levels }) {
+function chapterSection({ id, feature, name, detail, progress, difficulty, levels, practice }) {
   const section = element('section', 'chapter');
-  section.dataset.chapter = id;
+  // The stage the section is about colors it.
+  section.dataset.chapter = feature ?? id;
+  section.dataset.section = id;
   section.setAttribute('aria-label', name);
 
   const header = element('header', 'chapter-header');
@@ -156,6 +169,7 @@ function chapterSection({ id, name, detail, progress, difficulty, levels }) {
 
   const grid = element('div', 'level-grid');
   grid.append(...levels.map(levelTile));
+  if (practice) grid.append(practiceTile(practice));
 
   section.append(header, element('p', 'chapter-detail', detail), grid);
   return section;
@@ -181,6 +195,17 @@ function levelTile({ level, state, stars, playing, label }) {
   if (state === 'locked') tile.insertAdjacentHTML('beforeend', LOCK_ICON);
   // Levels solved before stars were counted have none to show.
   if (state === 'solved' && stars > 0) tile.append(starRow(stars, 'stars tile-stars'));
+  return tile;
+}
+
+/** More like the levels of a solved section: a new puzzle every time. */
+function practiceTile({ index, label, a11y, playing }) {
+  const tile = element('button', 'level-tile practice');
+  tile.type = 'button';
+  tile.dataset.practice = String(index);
+  tile.setAttribute('aria-label', a11y);
+  if (playing) tile.setAttribute('aria-current', 'true');
+  tile.append(element('span', 'practice-sign', '⤨'), element('span', 'practice-label', label));
   return tile;
 }
 
