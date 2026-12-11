@@ -8,7 +8,7 @@ import { SECTIONS } from '../../src/game/levels.js';
  * It is off for the build that goes to the App Store, and can be set to true for a build that is
  * only tried out.
  */
-export const PREVIEW_LEVELS = false;
+export const PREVIEW_LEVELS = true;
 
 /** @returns {Set<number>} the levels that can be opened for a look */
 export function previewLevelsOf(enabled = PREVIEW_LEVELS) {
