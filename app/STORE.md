@@ -1,7 +1,7 @@
 # App Store metinleri
 
-> 1.0.1 ile seviye sayısı 452 oldu (eskiden 400). 1.0 incelemedeyken metinlere dokunma; 1.0.1
-> sürüm sayfasında "400" geçen yerleri "450+" yap.
+> İlk sürüm yeni seviye sırasıyla (452 seviye, turlar ve "Benzeri") gönderiliyor; metinler buna
+> göre. Mağazada sayı "450+" yazılır.
 
 Karakter sınırları: ad 30, alt başlık 30, tanıtım metni 170, anahtar kelimeler 100, açıklama 4000.
 
@@ -12,7 +12,7 @@ Karakter sınırları: ad 30, alt başlık 30, tanıtım metni 170, anahtar keli
 **Alt başlık:** Renkleri tüplere ayır
 
 **Tanıtım metni:**
-400 seviye, her gün yeni bir bulmaca ve sıralama. Sakin bir müzik eşliğinde renkleri tüplere ayır. Hesap açmadan hemen oyna.
+450+ seviye, her gün yeni bir bulmaca ve sıralama. Sakin bir müzik eşliğinde renkleri tüplere ayır. Hesap açmadan hemen oyna.
 
 **Anahtar kelimeler:**
 su sıralama,bulmaca,renk,tüp,sıralama oyunu,zeka,beyin,sakin,rahatlatıcı,günlük bulmaca,çevrimdışı
@@ -23,8 +23,8 @@ Wasorty, sakin bir su sıralama bulmaca oyunudur. Karışık renkli sıvıları 
 NASIL OYNANIR
 Bir tüpe dokun, sonra diğerine: üstteki renk dökülür. Sıvı boş bir tüpe ya da aynı renkteki sıvının üstüne dökülebilir. Her tüp tek renkle dolunca kapanır. Tüm tüpler tamamlanınca seviyeyi kazanırsın.
 
-400 SEVİYE
-Kolay seviyelerle başlar, giderek zorlaşır. Yeni kurallar tek tek tanıtılır, hiçbiri sürpriz değildir:
+450+ SEVİYE
+Kolay başlar, adım adım zorlaşır. Yeni kurallar tek tek tanıtılır, hiçbiri sürpriz değildir. Her kural üç turda geri gelir, her seferinde biraz daha zor; aralarda kuralları karıştıran seviyeler, en sonda her kuralın büyük tahtaları:
 • Tek yönlü tüpler
 • Kilitli tüpler ve anahtarlar
 • Çatlak ve buzlu tüpler
@@ -32,6 +32,8 @@ Kolay seviyelerle başlar, giderek zorlaşır. Yeni kurallar tek tek tanıtılı
 • Yağ ve su
 • Gizli renkler
 • 16 renge ve 18 tüpe kadar dev tahtalar
+
+Bir bölümü bitirdin mi? "Benzeri" ile o bölümden istediğin kadar yeni bulmaca oyna.
 
 HER GÜN YENİ BİR BULMACA
 Günlük bulmaca herkes için aynıdır, kuralları da her gün değişir. Hamle sayın ve süren puana çevrilir; günlük liderlik tablosunda diğer oyuncularla yarışırsın. Seriyi koru.
@@ -62,7 +64,7 @@ Gizlilik politikası: https://mifarosa.com/wasorty/privacy.html
 **Subtitle:** Sort the colors into tubes
 
 **Promotional text:**
-400 levels, a new puzzle every day and a leaderboard. Sort the colors to calm music. Start playing right away, no account needed.
+450+ levels, a new puzzle every day and a leaderboard. Sort the colors to calm music. Start playing right away, no account needed.
 
 **Keywords:**
 water sort,puzzle,color,tube,sorting game,brain,calm,relaxing,daily puzzle,offline,logic,pour
@@ -73,8 +75,8 @@ Wasorty is a calm water sort puzzle. Pour the mixed colors between tubes until e
 HOW TO PLAY
 Tap a tube, then another: the top color is poured into it. Liquid can go into an empty tube or onto the same color. A tube filled with one color gets a cap. Cap or empty them all to win the level.
 
-400 LEVELS
-It starts easy and gets harder. New rules are introduced one at a time, so nothing comes as a surprise:
+450+ LEVELS
+It starts easy and gets harder step by step. New rules are introduced one at a time, so nothing comes as a surprise. Every rule comes back in three rounds, a little harder each time, with levels that mix the rules in between and big boards of every rule at the end:
 • One-way tubes
 • Locked tubes and keys
 • Cracked and icy tubes
@@ -82,6 +84,8 @@ It starts easy and gets harder. New rules are introduced one at a time, so nothi
 • Oil and water
 • Hidden colors
 • Giant boards with up to 16 colors and 18 tubes
+
+Finished a section? Tap "More" to play as many new puzzles from it as you like.
 
 A NEW PUZZLE EVERY DAY
 The daily puzzle is the same for everyone, and its rules change every day. Your moves and time turn into points, and you compete with other players on the daily leaderboard. Keep your streak going.
@@ -111,5 +115,5 @@ Privacy policy: https://mifarosa.com/wasorty/privacy.html
 - **Destek URL'si:** https://mifarosa.com
 - **Pazarlama URL'si (isteğe bağlı):** https://mifarosa.com/wasorty/
 - **Telif hakkı:** 2026 mifarosa
-- **Yeni sürüm notu (TR):** İlk sürüm. 400 seviye, günlük bulmaca ve liderlik tablosu.
-- **What's New (EN):** First release. 400 levels, the daily puzzle and a leaderboard.
+- **Yeni sürüm notu (TR):** İlk sürüm. 450+ seviye, günlük bulmaca ve liderlik tablosu.
+- **What's New (EN):** First release. 450+ levels, the daily puzzle and a leaderboard.
